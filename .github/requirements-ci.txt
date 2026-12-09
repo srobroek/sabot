@@ -2,6 +2,6 @@
 # Referenced by actions/setup-python cache-dependency-path; the pip install step
 # in release-please.yml installs from this file to regenerate the version-derived
 # artifacts (plugin.json + marketplace.json) on the release PR.
-apm-cli==0.26.0
+apm-cli==0.39.4
 jinja2==3.1.6
-pytest==9.1.1
+pytest==9.2.0
