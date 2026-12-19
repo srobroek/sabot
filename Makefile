@@ -1,6 +1,6 @@
-# Local entry point for the sabot test suite. Mirrors .github/workflows/tests.yml:
-# the same two steps, and no flags here -- testpaths and addopts live in
-# pyproject.toml so the local and CI invocations cannot drift apart.
+# Local entry point for the sabot test suite. CI runs the same pytest suite through the shared
+# test.yml (see .github/workflows/ci.yml). No flags here: testpaths and addopts live in
+# pyproject.toml, so the local and CI invocations cannot drift apart.
 
 .PHONY: test deps
 

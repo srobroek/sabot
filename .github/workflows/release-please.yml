@@ -1,3 +1,8 @@
+# Managed CI: do not edit job logic here. Change parameters, or the shared workflows in srobroek/ci-workflows.
+#
+# Local: after release-please, the job regenerates plugin.json and marketplace.json and pushes the
+# amend with the App token. The shared release-please.yml never exposes that token (it only
+# mints it inside its own job), so the whole job stays here.
 name: Release Please
 
 # Maintains a release PR from Conventional Commits (feat/fix/...), updates
@@ -23,21 +28,28 @@ on:
   push:
     branches: [main]
 
-permissions:
-  contents: write
-  pull-requests: write
+permissions: {}
 
 jobs:
   # Release gate: the suite must pass on the pushed commit before release-please runs.
   # A failing suite leaves the release PR unopened and unmerged rather than tagging a
   # version whose tests never ran.
   tests:
-    uses: ./.github/workflows/tests.yml
+    uses: srobroek/ci-workflows/.github/workflows/test.yml@27d979ef9ecb8f83dadc5ff693a66b48b36ec86d # v1.2.0
+    permissions:
+      contents: read
+    with:
+      runner: pytest
+      # The test group (pytest) lives in pyproject.toml; there is no project to sync.
+      command: uv run --group test pytest -q
+      setup: '{"tools": "uv@0.13.16", "install": "none"}'
 
   release-please:
     needs: tests
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    # Every write below uses the App token, so the workflow token gets no grants.
+    permissions: {}
     steps:
       - name: Mint release-app token
         id: app-token
@@ -45,11 +57,14 @@ jobs:
         with:
           client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
           private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          # Scope the token to what this job needs, not the whole installation.
+          permission-contents: write
+          permission-pull-requests: write
 
       # Checkout with the App token persisted as the push credential, so the
       # artifact-sync amend below is App-authored too.
       - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7 # zizmor: ignore[artipacked] the App token is the push credential on purpose
         with:
           fetch-depth: 0
           token: ${{ steps.app-token.outputs.token }}

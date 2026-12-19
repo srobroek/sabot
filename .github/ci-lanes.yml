@@ -1,0 +1,9 @@
+# Lanes for the shared plan job (srobroek/ci-workflows, docs/plan.md).
+# A lane name is a job id in ci.yml. A personal account has no pool, so
+# every lane runs on ubuntu-latest.
+lanes:
+  test: {class: hosted}
+  supply-chain: {class: hosted}
+  security: {class: hosted}
+  secrets-scan: {class: hosted}
+  pr-title: {class: hosted, events: [pull_request]}
