@@ -28,6 +28,9 @@ jobs:
     with:
       merge-queue: "false"
       bot-login: ${{ vars.RELEASE_APP_BOT_LOGIN }}
+      # The default is ["lint"], and this repo has no lint lane. A release PR that changes only
+      # release files runs pr-title and the heavy tier.
+      release-pr-lanes: '["pr-title"]'
 
   # 625 tests, about 90 seconds: one shard.
   test:
@@ -83,7 +86,7 @@ jobs:
     permissions: {}
 
   # T3: the release gate's test run (heavy.yml). Runs on dispatch, the ci:heavy label and a release
-  # PR, which otherwise runs no test lane. A skipped heavy job passes ci-gate.
+  # PR, where it tests the PR head. A skipped heavy job passes ci-gate.
   heavy:
     needs: plan
     if: ${{ !cancelled() && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.lanes).heavy }}
