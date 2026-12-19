@@ -1,0 +1,36 @@
+# Managed CI: do not edit job logic here. Change parameters, or the shared workflows in srobroek/ci-workflows.
+#
+# Posts release/rc-gate on release PRs and merge-queue heads. With require-rc false, a release PR
+# needs heavy / heavy-gate green on its head (.github/release-families.yml, heavy).
+name: rc-gate
+
+on: # zizmor: ignore[dangerous-triggers] (rc-gate checks out no caller code; it reads the API only)
+  pull_request_target:
+    types: [opened, synchronize, reopened, ready_for_review]
+  merge_group:
+    types: [checks_requested]
+  workflow_run:
+    # release: the release run. ci: the PR workflow that runs the heavy tier on a release PR.
+    workflows: [Release Please, CI]
+    types: [in_progress, completed]
+  workflow_dispatch:
+    inputs:
+      run-id: {description: "release run to certify", required: false}
+
+permissions: {}
+
+jobs:
+  rc-gate:
+    uses: srobroek/ci-workflows/.github/workflows/rc-gate.yml@4f60ce152d6d3c9d9a1a76c2c806bd5515180d1b # v1.4.0
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: read
+      checks: read
+      statuses: read
+    with:
+      app-client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+      bot-login: ${{ vars.RELEASE_APP_BOT_LOGIN }}
+      run-id: ${{ inputs.run-id || '' }}
+    secrets:
+      app-private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}

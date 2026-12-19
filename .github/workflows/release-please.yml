@@ -31,21 +31,9 @@ on:
 permissions: {}
 
 jobs:
-  # Release gate: the suite must pass on the pushed commit before release-please runs.
-  # A failing suite leaves the release PR unopened and unmerged rather than tagging a
-  # version whose tests never ran.
-  tests:
-    uses: srobroek/ci-workflows/.github/workflows/test.yml@27d979ef9ecb8f83dadc5ff693a66b48b36ec86d # v1.2.0
-    permissions:
-      contents: read
-    with:
-      runner: pytest
-      # The test group (pytest) lives in pyproject.toml; there is no project to sync.
-      command: uv run --group test pytest -q
-      setup: '{"tools": "uv@0.13.16", "install": "none"}'
-
+  # The test gate moved to the release PR: heavy.yml runs the suite on its head, and release/rc-gate
+  # (rc-gate.yml) holds the merge until that run passes. The push to main already passed CI.
   release-please:
-    needs: tests
     runs-on: ubuntu-latest
     timeout-minutes: 15
     # Every write below uses the App token, so the workflow token gets no grants.

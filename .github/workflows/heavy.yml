@@ -1,0 +1,41 @@
+# Managed CI: do not edit job logic here. Change parameters, or the shared workflows in srobroek/ci-workflows.
+#
+# T3, the heavy tier: the full test suite. ci.yml calls it on dispatch, the ci:heavy label and a
+# release PR (which runs no test lane otherwise); nightly.yml calls it on a schedule when main has
+# new commits. It tests the PR head, so rc-gate can compare the head's tree.
+name: heavy
+
+on:
+  workflow_call: {}
+
+permissions: {}
+
+jobs:
+  pytest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # On a PR, test the head commit: rc-gate compares the head's tree, not the merge commit's.
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: srobroek/ci-workflows/actions/setup-ci@4f60ce152d6d3c9d9a1a76c2c806bd5515180d1b # v1.4.0
+        with:
+          tools: uv@0.13.16
+          install: none
+      # The test group (pytest) lives in pyproject.toml; there is no project to sync.
+      - run: uv run --group test pytest -q
+
+  heavy-gate:
+    if: ${{ always() }}
+    needs: [pytest]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: jq -e 'to_entries | all(.value.result == "success")' <<<"$NEEDS"
