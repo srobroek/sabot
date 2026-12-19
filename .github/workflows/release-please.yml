@@ -48,9 +48,8 @@ jobs:
     needs: tests
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    permissions:
-      contents: write
-      pull-requests: write
+    # Every write below uses the App token, so the workflow token gets no grants.
+    permissions: {}
     steps:
       - name: Mint release-app token
         id: app-token

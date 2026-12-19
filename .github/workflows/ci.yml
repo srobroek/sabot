@@ -26,7 +26,6 @@ jobs:
       contents: read
     with:
       merge-queue: "false"
-      bot-login: ${{ vars.RELEASE_APP_BOT_LOGIN }}
 
   # 625 tests, about 90 seconds: one shard.
   test:
