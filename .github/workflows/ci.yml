@@ -22,7 +22,7 @@ concurrency:
 
 jobs:
   plan:
-    uses: srobroek/ci-workflows/.github/workflows/plan.yml@4f60ce152d6d3c9d9a1a76c2c806bd5515180d1b # v1.4.0
+    uses: srobroek/ci-workflows/.github/workflows/plan.yml@8aeb68ea667aff69bbf8be6d42bab298a31d6041 # v1.9.0
     permissions:
       contents: read
     with:
@@ -36,7 +36,7 @@ jobs:
   test:
     needs: plan
     if: ${{ !cancelled() && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.lanes).test }}
-    uses: srobroek/ci-workflows/.github/workflows/test.yml@4f60ce152d6d3c9d9a1a76c2c806bd5515180d1b # v1.4.0
+    uses: srobroek/ci-workflows/.github/workflows/test.yml@8aeb68ea667aff69bbf8be6d42bab298a31d6041 # v1.9.0
     permissions:
       contents: read
     with:
@@ -50,7 +50,7 @@ jobs:
   supply-chain:
     needs: plan
     if: ${{ !cancelled() && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.lanes)['supply-chain'] }}
-    uses: srobroek/ci-workflows/.github/workflows/supply-chain.yml@4f60ce152d6d3c9d9a1a76c2c806bd5515180d1b # v1.4.0
+    uses: srobroek/ci-workflows/.github/workflows/supply-chain.yml@8aeb68ea667aff69bbf8be6d42bab298a31d6041 # v1.9.0
     permissions:
       contents: read
     with:
@@ -62,7 +62,7 @@ jobs:
   security:
     needs: plan
     if: ${{ !cancelled() && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.lanes).security }}
-    uses: srobroek/ci-workflows/.github/workflows/security.yml@4f60ce152d6d3c9d9a1a76c2c806bd5515180d1b # v1.4.0
+    uses: srobroek/ci-workflows/.github/workflows/security.yml@8aeb68ea667aff69bbf8be6d42bab298a31d6041 # v1.9.0
     permissions:
       contents: read
       actions: read
@@ -73,7 +73,7 @@ jobs:
   secrets-scan:
     needs: plan
     if: ${{ !cancelled() && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.lanes)['secrets-scan'] }}
-    uses: srobroek/ci-workflows/.github/workflows/secrets-scan.yml@4f60ce152d6d3c9d9a1a76c2c806bd5515180d1b # v1.4.0
+    uses: srobroek/ci-workflows/.github/workflows/secrets-scan.yml@8aeb68ea667aff69bbf8be6d42bab298a31d6041 # v1.9.0
     permissions:
       contents: read
     with:
@@ -82,7 +82,7 @@ jobs:
   pr-title:
     needs: plan
     if: ${{ !cancelled() && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.lanes)['pr-title'] }}
-    uses: srobroek/ci-workflows/.github/workflows/pr-title.yml@4f60ce152d6d3c9d9a1a76c2c806bd5515180d1b # v1.4.0
+    uses: srobroek/ci-workflows/.github/workflows/pr-title.yml@8aeb68ea667aff69bbf8be6d42bab298a31d6041 # v1.9.0
     permissions: {}
 
   # T3: the release gate's test run (heavy.yml). Runs on dispatch, the ci:heavy label and a release
@@ -97,7 +97,7 @@ jobs:
   ci-gate:
     if: ${{ always() }}
     needs: [plan, test, supply-chain, security, secrets-scan, pr-title, heavy]
-    uses: srobroek/ci-workflows/.github/workflows/ci-gate.yml@4f60ce152d6d3c9d9a1a76c2c806bd5515180d1b # v1.4.0
+    uses: srobroek/ci-workflows/.github/workflows/ci-gate.yml@8aeb68ea667aff69bbf8be6d42bab298a31d6041 # v1.9.0
     permissions: {}
     with:
       needs: ${{ toJSON(needs) }}
