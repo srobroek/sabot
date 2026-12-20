@@ -1,0 +1,54 @@
+# Managed CI: do not edit job logic here. Change parameters, or the shared workflows in srobroek/ci-workflows.
+#
+# Runs the heavy tier (heavy.yml) when main has a commit since the last successful nightly. The
+# audits run every night, whatever changed: a new advisory needs no commit.
+# srobroek is a personal account with no runner pool: the heavy job runs on ubuntu-latest.
+name: nightly
+
+on:
+  schedule:
+    - cron: "29 3 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  since:
+    uses: srobroek/ci-workflows/.github/workflows/nightly-since.yml@4f60ce152d6d3c9d9a1a76c2c806bd5515180d1b # v1.4.0
+    permissions:
+      contents: read
+      actions: read
+
+  plan:
+    needs: since
+    if: ${{ !cancelled() }}
+    uses: srobroek/ci-workflows/.github/workflows/plan.yml@4f60ce152d6d3c9d9a1a76c2c806bd5515180d1b # v1.4.0
+    permissions:
+      contents: read
+    with:
+      merge-queue: "false"
+      nightly-changed: ${{ needs.since.outputs.changed }}
+
+  heavy:
+    needs: plan
+    if: ${{ !cancelled() && needs.plan.outputs.heavy == 'true' }}
+    uses: ./.github/workflows/heavy.yml
+    permissions:
+      contents: read
+
+  supply-chain:
+    uses: srobroek/ci-workflows/.github/workflows/supply-chain.yml@4f60ce152d6d3c9d9a1a76c2c806bd5515180d1b # v1.4.0
+    permissions:
+      contents: read
+    with:
+      sarif: false
+      report-only: osv-scanner
+
+  security:
+    uses: srobroek/ci-workflows/.github/workflows/security.yml@4f60ce152d6d3c9d9a1a76c2c806bd5515180d1b # v1.4.0
+    permissions:
+      contents: read
+      actions: read
+    with:
+      sarif: false
+      exclude-paths: packages/sabot/.apm/skills/sabotage/references/containers/*
