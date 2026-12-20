@@ -1,4 +1,4 @@
-# The tag-family table that rc-gate reads (srobroek/ci-workflows, docs/rc-gate.md).
+# The tag-family table that rc-gate reads (sjors-agentic/ci-workflows, docs/rc-gate.md).
 # Releases are cut by merging the release-please PR, with no release candidate (require-rc false),
 # so the release PR runs the heavy tier and rc-gate reads its result.
 version: 1
