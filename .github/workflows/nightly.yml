@@ -14,7 +14,7 @@ permissions: {}
 
 jobs:
   since:
-    uses: srobroek/ci-workflows/.github/workflows/nightly-since.yml@4f60ce152d6d3c9d9a1a76c2c806bd5515180d1b # v1.4.0
+    uses: srobroek/ci-workflows/.github/workflows/nightly-since.yml@8aeb68ea667aff69bbf8be6d42bab298a31d6041 # v1.9.0
     permissions:
       contents: read
       actions: read
@@ -22,7 +22,7 @@ jobs:
   plan:
     needs: since
     if: ${{ !cancelled() }}
-    uses: srobroek/ci-workflows/.github/workflows/plan.yml@4f60ce152d6d3c9d9a1a76c2c806bd5515180d1b # v1.4.0
+    uses: srobroek/ci-workflows/.github/workflows/plan.yml@8aeb68ea667aff69bbf8be6d42bab298a31d6041 # v1.9.0
     permissions:
       contents: read
     with:
@@ -37,7 +37,7 @@ jobs:
       contents: read
 
   supply-chain:
-    uses: srobroek/ci-workflows/.github/workflows/supply-chain.yml@4f60ce152d6d3c9d9a1a76c2c806bd5515180d1b # v1.4.0
+    uses: srobroek/ci-workflows/.github/workflows/supply-chain.yml@8aeb68ea667aff69bbf8be6d42bab298a31d6041 # v1.9.0
     permissions:
       contents: read
     with:
@@ -45,7 +45,7 @@ jobs:
       report-only: osv-scanner
 
   security:
-    uses: srobroek/ci-workflows/.github/workflows/security.yml@4f60ce152d6d3c9d9a1a76c2c806bd5515180d1b # v1.4.0
+    uses: srobroek/ci-workflows/.github/workflows/security.yml@8aeb68ea667aff69bbf8be6d42bab298a31d6041 # v1.9.0
     permissions:
       contents: read
       actions: read
