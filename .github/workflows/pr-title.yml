@@ -1,0 +1,24 @@
+# Managed CI: do not edit job logic here. Change parameters, or the shared workflows in sjors-agentic/ci-workflows.
+#
+# Checks the PR title against Conventional Commits. It is its own workflow so that a retitle
+# (edited) re-checks the title without restarting ci.yml. In a merge queue the shared block
+# passes at once, so the pr-title / check context exists there too.
+name: pr-title
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+  merge_group:
+    types: [checks_requested]
+
+permissions: {}
+
+# A retitle or a push replaces the PR's older run. Any other event gets its own group.
+concurrency:
+  group: ${{ github.event.pull_request.number && format('title-pr-{0}', github.event.pull_request.number) || format('title-{0}-{1}', github.sha, github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  pr-title:
+    uses: sjors-agentic/ci-workflows/.github/workflows/pr-title.yml@0308ae804508bd405d77868001da64adb1812953 # v3.0.0
+    permissions: {}

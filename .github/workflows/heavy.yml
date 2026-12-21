@@ -1,4 +1,4 @@
-# Managed CI: do not edit job logic here. Change parameters, or the shared workflows in srobroek/ci-workflows.
+# Managed CI: do not edit job logic here. Change parameters, or the shared workflows in sjors-agentic/ci-workflows.
 #
 # T3, the heavy tier: the full test suite. ci.yml calls it on dispatch and a
 # release PR; nightly.yml calls it on a schedule when main has

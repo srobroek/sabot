@@ -1,4 +1,4 @@
-# Managed CI: do not edit job logic here. Change parameters, or the shared workflows in srobroek/ci-workflows.
+# Managed CI: do not edit job logic here. Change parameters, or the shared workflows in sjors-agentic/ci-workflows.
 #
 # srobroek is a personal account with no runner pool: every job runs on ubuntu-latest.
 # ci-gate / verdict is the one check a ruleset should require.
@@ -7,7 +7,7 @@ name: CI
 on:
   pull_request:
     # ready_for_review: ci-gate fails on a draft. No edited or labeled: a retitle or a label change
-    # starts no run, so it cancels no check. pr-title runs again on the next push.
+    # would cancel the run in progress and restart CI. pr-title.yml checks a retitle.
     types: [opened, synchronize, reopened, ready_for_review]
   push:
     branches: [main]
@@ -30,8 +30,8 @@ jobs:
       merge-queue: "false"
       bot-login: ${{ vars.RELEASE_APP_BOT_LOGIN }}
       # The default is ["lint"], and this repo has no lint lane. A release PR that changes only
-      # release files runs pr-title and the heavy tier.
-      release-pr-lanes: '["pr-title"]'
+      # release files runs no lane here, only the heavy tier. pr-title.yml checks its title.
+      release-pr-lanes: "[]"
       # No label opt-in: the heavy tier runs on dispatch, nightly and the release PR.
       heavy-label: ""
 
@@ -48,8 +48,9 @@ jobs:
       # The test group (pytest) lives in pyproject.toml; there is no project to sync.
       command: uv run --group test pytest -q
       xdist: auto
-      # An ordinary PR deselects the integration tests (the full structural corpus runs and the
-      # real timeout wait) and keeps one corpus run. Push and dispatch run the whole suite,
+      # An ordinary PR deselects the integration tests (every run over the full structural
+      # corpus, and the real timeout wait) and keeps the vector tests, which skip the corpus.
+      # Push and dispatch run the whole suite,
       # nightly and a release PR run it through heavy.yml. srobroek is a personal account, which
       # has no merge queue, so no merge_group trigger.
       args: ${{ github.event_name == 'pull_request' && '-m "not integration"' || '' }}
@@ -89,12 +90,6 @@ jobs:
     with:
       sarif: false
 
-  pr-title:
-    needs: plan
-    if: ${{ !cancelled() && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.lanes)['pr-title'] }}
-    uses: sjors-agentic/ci-workflows/.github/workflows/pr-title.yml@0308ae804508bd405d77868001da64adb1812953 # v3.0.0
-    permissions: {}
-
   # T3: the release gate's test run (heavy.yml). Runs on dispatch and a release PR, where it
   # tests the PR head. A skipped heavy job passes ci-gate.
   heavy:
@@ -106,7 +101,7 @@ jobs:
 
   ci-gate:
     if: ${{ always() }}
-    needs: [plan, test, supply-chain, security, secrets-scan, pr-title, heavy]
+    needs: [plan, test, supply-chain, security, secrets-scan, heavy]
     uses: sjors-agentic/ci-workflows/.github/workflows/ci-gate.yml@0308ae804508bd405d77868001da64adb1812953 # v3.0.0
     permissions: {}
     with:

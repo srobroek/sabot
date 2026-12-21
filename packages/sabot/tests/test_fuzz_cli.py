@@ -76,9 +76,8 @@ if __name__ == "__main__":
 '''
 
 
+@pytest.mark.integration
 def test_wellbehaved_target_structural_clean(tmp_path):
-    # The one test that runs the full structural corpus on an ordinary PR. The other corpus runs
-    # are marked integration (see pyproject.toml).
     t = write_exec(tmp_path / "good.py", GOOD_GUARD)
     r = run_harness("--target", str(t), "--mode", "json",
                     "--artifacts-dir", str(tmp_path / "a"))

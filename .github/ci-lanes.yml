@@ -12,6 +12,5 @@ lanes:
   supply-chain: {class: hosted}
   security: {class: hosted}
   secrets-scan: {class: hosted}
-  pr-title: {class: hosted, events: [pull_request]}
   # T3 (docs/test-tiers.md): the test run on the release PR. Hosted runner.
   heavy: {class: hosted, tier: heavy}
