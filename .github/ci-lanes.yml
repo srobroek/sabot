@@ -4,8 +4,8 @@
 lanes:
   # A PR that changes only these files skips the test lane. The tests read none of them: the
   # shipped skill Markdown under packages/, the generator scripts, manifests and the lockfile
-  # stay in. A push, a dispatch and a schedule bypass this path filter (force default); the
-  # events and tier restrictions below still apply.
+  # stay in. A push, a dispatch, a schedule and a merge group bypass this path filter (force
+  # below); the events and tier restrictions still apply.
   test:
     class: hosted
     paths: ["**", "!docs/**", "!README.md", "!CHANGELOG.md", "!packages/sabot/CHANGELOG.md"]
@@ -14,3 +14,11 @@ lanes:
   secrets-scan: {class: hosted}
   # T3 (docs/test-tiers.md): the test run on the release PR. Hosted runner.
   heavy: {class: hosted, tier: heavy}
+# force overrides paths, never tiers. Setting it replaces v3's default (push, schedule and
+# workflow_dispatch run every lane), so those three are listed again. A merge group runs test in
+# full, whatever the paths say: the queue commit is what lands on main.
+force:
+  push: all
+  schedule: all
+  workflow_dispatch: all
+  merge_group: [test]

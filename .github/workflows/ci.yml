@@ -1,7 +1,8 @@
 # Managed CI: do not edit job logic here. Change parameters, or the shared workflows in sjors-agentic/ci-workflows.
 #
 # srobroek is a personal account with no runner pool: every job runs on ubuntu-latest.
-# ci-gate / verdict is the one check a ruleset should require.
+# A ruleset requires two checks: ci-gate / verdict (this workflow) and pr-title / check
+# (pr-title.yml, which ci-gate does not wait for).
 name: CI
 
 on:
@@ -9,6 +10,10 @@ on:
     # ready_for_review: ci-gate fails on a draft. No edited or labeled: a retitle or a label change
     # would cancel the run in progress and restart CI. pr-title.yml checks a retitle.
     types: [opened, synchronize, reopened, ready_for_review]
+  # A merge queue runs the full test suite (force in .github/ci-lanes.yml) and ci-gate / verdict
+  # on the queue commit, whatever paths the queue's diff touches.
+  merge_group:
+    types: [checks_requested]
   push:
     branches: [main]
   workflow_dispatch:
@@ -29,9 +34,12 @@ jobs:
     with:
       merge-queue: "false"
       bot-login: ${{ vars.RELEASE_APP_BOT_LOGIN }}
-      # The default is ["lint"], and this repo has no lint lane. A release PR that changes only
-      # release files runs no lane here, only the heavy tier. pr-title.yml checks its title.
-      release-pr-lanes: "[]"
+      # The default is ["lint"], and this repo has no lint lane. A release PR runs the audits and
+      # the heavy tier (full tests, on the PR head in heavy.yml), not the test lane. Every file
+      # counts as a release file, so a release branch never falls through to the full lanes.
+      # pr-title.yml checks its title.
+      release-pr-lanes: '["supply-chain","security","secrets-scan"]'
+      release-pr-files: '["**"]'
       # No label opt-in: the heavy tier runs on dispatch, nightly and the release PR.
       heavy-label: ""
 
@@ -50,9 +58,8 @@ jobs:
       xdist: auto
       # An ordinary PR deselects the integration tests (every run over the full structural
       # corpus, and the real timeout wait) and keeps the vector tests, which skip the corpus.
-      # Push and dispatch run the whole suite,
-      # nightly and a release PR run it through heavy.yml. srobroek is a personal account, which
-      # has no merge queue, so no merge_group trigger.
+      # Push, dispatch and the merge queue run the whole suite,
+      # nightly and a release PR run it through heavy.yml.
       args: ${{ github.event_name == 'pull_request' && '-m "not integration"' || '' }}
       setup: '{"tools": "uv@0.13.16", "install": "none"}'
 
