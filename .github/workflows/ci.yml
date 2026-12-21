@@ -7,8 +7,7 @@ name: CI
 on:
   pull_request:
     # edited: a retitled PR runs pr-title again. ready_for_review: ci-gate fails on a draft.
-    # labeled: the ci:heavy label starts the heavy tier on a PR.
-    types: [opened, edited, synchronize, reopened, ready_for_review, labeled]
+    types: [opened, edited, synchronize, reopened, ready_for_review]
   push:
     branches: [main]
   workflow_dispatch:
@@ -31,6 +30,8 @@ jobs:
       # The default is ["lint"], and this repo has no lint lane. A release PR that changes only
       # release files runs pr-title and the heavy tier.
       release-pr-lanes: '["pr-title"]'
+      # No label opt-in: the heavy tier runs on dispatch, nightly and the release PR.
+      heavy-label: ""
 
   # 625 tests: one shard, split across the runner's cores by pytest-xdist. The lane skips a PR that
   # changes only docs and the changelogs (.github/ci-lanes.yml).
@@ -45,6 +46,9 @@ jobs:
       # The test group (pytest) lives in pyproject.toml; there is no project to sync.
       command: uv run --group test pytest -q
       xdist: auto
+      # An ordinary PR deselects the integration tests (the real corpus run and the real timeout
+      # wait). Push and dispatch run them, and heavy.yml runs the whole suite on a release PR.
+      args: ${{ github.event_name == 'pull_request' && '-m "not integration"' || '' }}
       setup: '{"tools": "uv@0.13.16", "install": "none"}'
 
   # osv-scanner resolves .github/requirements-ci.txt to old pip, setuptools and certifi versions and
@@ -87,8 +91,8 @@ jobs:
     uses: sjors-agentic/ci-workflows/.github/workflows/pr-title.yml@0308ae804508bd405d77868001da64adb1812953 # v3.0.0
     permissions: {}
 
-  # T3: the release gate's test run (heavy.yml). Runs on dispatch, the ci:heavy label and a release
-  # PR, where it tests the PR head. A skipped heavy job passes ci-gate.
+  # T3: the release gate's test run (heavy.yml). Runs on dispatch and a release PR, where it
+  # tests the PR head. A skipped heavy job passes ci-gate.
   heavy:
     needs: plan
     if: ${{ !cancelled() && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.lanes).heavy }}

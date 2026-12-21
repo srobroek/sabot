@@ -4,7 +4,8 @@
 lanes:
   # A PR that changes only these files skips the test lane. The tests read none of them: the
   # shipped skill Markdown under packages/, the generator scripts, manifests and the lockfile
-  # stay in. A push, a dispatch and a schedule run every lane (force default).
+  # stay in. A push, a dispatch and a schedule bypass this path filter (force default); the
+  # events and tier restrictions below still apply.
   test:
     class: hosted
     paths: ["**", "!docs/**", "!README.md", "!CHANGELOG.md", "!packages/sabot/CHANGELOG.md"]

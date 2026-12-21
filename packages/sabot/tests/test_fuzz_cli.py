@@ -84,6 +84,7 @@ def test_wellbehaved_target_structural_clean(tmp_path):
     assert "0 findings" in r.stdout
 
 
+@pytest.mark.integration
 def test_structural_corpus_actually_runs_many_cases(tmp_path):
     """A pass must come from real invocations, not from an empty corpus."""
     t = write_exec(tmp_path / "good.py", GOOD_GUARD)
@@ -128,6 +129,7 @@ print(json.dumps({"ok": True}))
     assert "CRASH" in r.stdout
 
 
+@pytest.mark.integration
 def test_detects_hang(tmp_path):
     # Hangs on the empty-stdin case only, so the run waits out one timeout, not one per
     # corpus case (27 hung cases at 2 s took 54 s of the suite's 91 s).
