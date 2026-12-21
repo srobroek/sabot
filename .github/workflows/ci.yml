@@ -1,48 +1,66 @@
 # Managed CI: do not edit job logic here. Change parameters, or the shared workflows in sjors-agentic/ci-workflows.
 #
 # srobroek is a personal account with no runner pool: every job runs on ubuntu-latest.
-# ci-gate / verdict is the one check a ruleset should require.
+# A ruleset requires two checks: ci-gate / verdict (this workflow) and pr-title / check
+# (pr-title.yml, which ci-gate does not wait for).
 name: CI
 
 on:
   pull_request:
-    # edited: a retitled PR runs pr-title again. ready_for_review: ci-gate fails on a draft.
-    # labeled: the ci:heavy label starts the heavy tier on a PR.
-    types: [opened, edited, synchronize, reopened, ready_for_review, labeled]
+    # ready_for_review: ci-gate fails on a draft. No edited or labeled: a retitle or a label change
+    # would cancel the run in progress and restart CI. pr-title.yml checks a retitle.
+    types: [opened, synchronize, reopened, ready_for_review]
+  # A merge queue runs the full test suite (force in .github/ci-lanes.yml) and ci-gate / verdict
+  # on the queue commit, whatever paths the queue's diff touches.
+  merge_group:
+    types: [checks_requested]
   push:
     branches: [main]
   workflow_dispatch:
 
 permissions: {}
 
-# A new push cancels the PR's older run. Runs on main are never cancelled.
+# A new push cancels the PR's older run. Runs off a PR have their own group (event, sha, run id)
+# and are never cancelled.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  group: ${{ github.event.pull_request.number && format('ci-pr-{0}', github.event.pull_request.number) || format('ci-{0}-{1}-{2}', github.event_name, github.sha, github.run_id) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   plan:
-    uses: sjors-agentic/ci-workflows/.github/workflows/plan.yml@8aeb68ea667aff69bbf8be6d42bab298a31d6041 # v1.9.0
+    uses: sjors-agentic/ci-workflows/.github/workflows/plan.yml@0308ae804508bd405d77868001da64adb1812953 # v3.0.0
     permissions:
       contents: read
     with:
       merge-queue: "false"
       bot-login: ${{ vars.RELEASE_APP_BOT_LOGIN }}
-      # The default is ["lint"], and this repo has no lint lane. A release PR that changes only
-      # release files runs pr-title and the heavy tier.
-      release-pr-lanes: '["pr-title"]'
+      # The default is ["lint"], and this repo has no lint lane. A release PR runs the audits and
+      # the heavy tier (full tests, on the PR head in heavy.yml), not the test lane. Every file
+      # counts as a release file, so a release branch never falls through to the full lanes.
+      # pr-title.yml checks its title.
+      release-pr-lanes: '["supply-chain","security","secrets-scan"]'
+      release-pr-files: '["**"]'
+      # No label opt-in: the heavy tier runs on dispatch, nightly and the release PR.
+      heavy-label: ""
 
-  # 625 tests, about 90 seconds: one shard.
+  # 625 tests: one shard, split across the runner's cores by pytest-xdist. The lane skips a PR that
+  # changes only docs and the changelogs (.github/ci-lanes.yml).
   test:
     needs: plan
     if: ${{ !cancelled() && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.lanes).test }}
-    uses: sjors-agentic/ci-workflows/.github/workflows/test.yml@8aeb68ea667aff69bbf8be6d42bab298a31d6041 # v1.9.0
+    uses: sjors-agentic/ci-workflows/.github/workflows/test.yml@0308ae804508bd405d77868001da64adb1812953 # v3.0.0
     permissions:
       contents: read
     with:
       runner: pytest
       # The test group (pytest) lives in pyproject.toml; there is no project to sync.
       command: uv run --group test pytest -q
+      xdist: auto
+      # An ordinary PR deselects the integration tests (every run over the full structural
+      # corpus, and the real timeout wait) and keeps the vector tests, which skip the corpus.
+      # Push, dispatch and the merge queue run the whole suite,
+      # nightly and a release PR run it through heavy.yml.
+      args: ${{ github.event_name == 'pull_request' && '-m "not integration"' || '' }}
       setup: '{"tools": "uv@0.13.16", "install": "none"}'
 
   # osv-scanner resolves .github/requirements-ci.txt to old pip, setuptools and certifi versions and
@@ -50,7 +68,7 @@ jobs:
   supply-chain:
     needs: plan
     if: ${{ !cancelled() && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.lanes)['supply-chain'] }}
-    uses: sjors-agentic/ci-workflows/.github/workflows/supply-chain.yml@8aeb68ea667aff69bbf8be6d42bab298a31d6041 # v1.9.0
+    uses: sjors-agentic/ci-workflows/.github/workflows/supply-chain.yml@0308ae804508bd405d77868001da64adb1812953 # v3.0.0
     permissions:
       contents: read
     with:
@@ -62,7 +80,7 @@ jobs:
   security:
     needs: plan
     if: ${{ !cancelled() && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.lanes).security }}
-    uses: sjors-agentic/ci-workflows/.github/workflows/security.yml@8aeb68ea667aff69bbf8be6d42bab298a31d6041 # v1.9.0
+    uses: sjors-agentic/ci-workflows/.github/workflows/security.yml@0308ae804508bd405d77868001da64adb1812953 # v3.0.0
     permissions:
       contents: read
       actions: read
@@ -73,20 +91,14 @@ jobs:
   secrets-scan:
     needs: plan
     if: ${{ !cancelled() && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.lanes)['secrets-scan'] }}
-    uses: sjors-agentic/ci-workflows/.github/workflows/secrets-scan.yml@8aeb68ea667aff69bbf8be6d42bab298a31d6041 # v1.9.0
+    uses: sjors-agentic/ci-workflows/.github/workflows/secrets-scan.yml@0308ae804508bd405d77868001da64adb1812953 # v3.0.0
     permissions:
       contents: read
     with:
       sarif: false
 
-  pr-title:
-    needs: plan
-    if: ${{ !cancelled() && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.lanes)['pr-title'] }}
-    uses: sjors-agentic/ci-workflows/.github/workflows/pr-title.yml@8aeb68ea667aff69bbf8be6d42bab298a31d6041 # v1.9.0
-    permissions: {}
-
-  # T3: the release gate's test run (heavy.yml). Runs on dispatch, the ci:heavy label and a release
-  # PR, where it tests the PR head. A skipped heavy job passes ci-gate.
+  # T3: the release gate's test run (heavy.yml). Runs on dispatch and a release PR, where it
+  # tests the PR head. A skipped heavy job passes ci-gate.
   heavy:
     needs: plan
     if: ${{ !cancelled() && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.lanes).heavy }}
@@ -96,8 +108,8 @@ jobs:
 
   ci-gate:
     if: ${{ always() }}
-    needs: [plan, test, supply-chain, security, secrets-scan, pr-title, heavy]
-    uses: sjors-agentic/ci-workflows/.github/workflows/ci-gate.yml@8aeb68ea667aff69bbf8be6d42bab298a31d6041 # v1.9.0
+    needs: [plan, test, supply-chain, security, secrets-scan, heavy]
+    uses: sjors-agentic/ci-workflows/.github/workflows/ci-gate.yml@0308ae804508bd405d77868001da64adb1812953 # v3.0.0
     permissions: {}
     with:
       needs: ${{ toJSON(needs) }}

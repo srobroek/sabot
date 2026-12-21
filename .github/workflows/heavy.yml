@@ -1,6 +1,6 @@
 # Managed CI: do not edit job logic here. Change parameters, or the shared workflows in sjors-agentic/ci-workflows.
 #
-# T3, the heavy tier: the full test suite. ci.yml calls it on dispatch, the ci:heavy label and a
+# T3, the heavy tier: the full test suite. ci.yml calls it on dispatch and a
 # release PR; nightly.yml calls it on a schedule when main has
 # new commits. It tests the PR head, so rc-gate can compare the head's tree.
 name: heavy
@@ -22,12 +22,12 @@ jobs:
           # On a PR, test the head commit: rc-gate compares the head's tree, not the merge commit's.
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
-      - uses: sjors-agentic/ci-workflows/actions/setup-ci@8aeb68ea667aff69bbf8be6d42bab298a31d6041 # v1.9.0
+      - uses: sjors-agentic/ci-workflows/actions/setup-ci@0308ae804508bd405d77868001da64adb1812953 # v3.0.0
         with:
           tools: uv@0.13.16
           install: none
       # The test group (pytest) lives in pyproject.toml; there is no project to sync.
-      - run: uv run --group test pytest -q
+      - run: uv run --group test pytest -q -n auto
 
   heavy-gate:
     if: ${{ always() }}

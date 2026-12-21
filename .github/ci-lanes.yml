@@ -2,10 +2,23 @@
 # A lane name is a job id in ci.yml. A personal account has no pool, so
 # every lane runs on ubuntu-latest.
 lanes:
-  test: {class: hosted}
+  # A PR that changes only these files skips the test lane. The tests read none of them: the
+  # shipped skill Markdown under packages/, the generator scripts, manifests and the lockfile
+  # stay in. A push, a dispatch, a schedule and a merge group bypass this path filter (force
+  # below); the events and tier restrictions still apply.
+  test:
+    class: hosted
+    paths: ["**", "!docs/**", "!README.md", "!CHANGELOG.md", "!packages/sabot/CHANGELOG.md"]
   supply-chain: {class: hosted}
   security: {class: hosted}
   secrets-scan: {class: hosted}
-  pr-title: {class: hosted, events: [pull_request]}
   # T3 (docs/test-tiers.md): the test run on the release PR. Hosted runner.
   heavy: {class: hosted, tier: heavy}
+# force overrides paths, never tiers. Setting it replaces v3's default (push, schedule and
+# workflow_dispatch bypass path filters for eligible lanes), so those three are listed again. A merge group runs test in
+# full, whatever the paths say: the queue commit is what lands on main.
+force:
+  push: all
+  schedule: all
+  workflow_dispatch: all
+  merge_group: [test]

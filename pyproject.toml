@@ -4,8 +4,13 @@
 # setup-python step both read.
 
 [dependency-groups]
-test = ["pytest==9.2.0"]
+test = ["pytest==9.2.0", "pytest-xdist==3.9.0"]
 
 [tool.pytest.ini_options]
 testpaths = ["packages/sabot/tests"]
 addopts = "--strict-markers --strict-config -ra"
+# integration: runs the real harness over the full structural corpus or waits out a real timeout.
+# Ordinary PRs deselect it (-m "not integration", .github/workflows/ci.yml). The vector tests stay:
+# they run the real harness with --skip-structural, so no PR run walks the corpus. Push, dispatch,
+# nightly and the release PR run everything.
+markers = ["integration: slow real-invocation tests, deselected on ordinary PRs"]

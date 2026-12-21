@@ -76,6 +76,7 @@ if __name__ == "__main__":
 '''
 
 
+@pytest.mark.integration
 def test_wellbehaved_target_structural_clean(tmp_path):
     t = write_exec(tmp_path / "good.py", GOOD_GUARD)
     r = run_harness("--target", str(t), "--mode", "json",
@@ -84,6 +85,7 @@ def test_wellbehaved_target_structural_clean(tmp_path):
     assert "0 findings" in r.stdout
 
 
+@pytest.mark.integration
 def test_structural_corpus_actually_runs_many_cases(tmp_path):
     """A pass must come from real invocations, not from an empty corpus."""
     t = write_exec(tmp_path / "good.py", GOOD_GUARD)
@@ -116,6 +118,7 @@ def test_vectors_pass_on_correct_guard(tmp_path):
 # --------------------------------------------------------------------------
 
 
+@pytest.mark.integration
 def test_detects_crash_on_malformed_input(tmp_path):
     t = write_exec(tmp_path / "crasher.py", '''#!/usr/bin/env python3
 import json, sys
@@ -128,17 +131,23 @@ print(json.dumps({"ok": True}))
     assert "CRASH" in r.stdout
 
 
+@pytest.mark.integration
 def test_detects_hang(tmp_path):
+    # Hangs on the empty-stdin case only, so the run waits out one timeout, not one per
+    # corpus case (27 hung cases at 2 s took 54 s of the suite's 91 s).
     t = write_exec(tmp_path / "hanger.py", '''#!/usr/bin/env python3
-import time
-time.sleep(600)
+import sys, time
+if not sys.stdin.buffer.read():
+    time.sleep(600)
+print("{}")
 ''')
-    r = run_harness("--target", str(t), "--mode", "json", "--timeout", "2",
+    r = run_harness("--target", str(t), "--mode", "json", "--timeout", "1",
                     "--artifacts-dir", str(tmp_path / "a"))
     assert r.returncode == 1
     assert "HANG" in r.stdout
 
 
+@pytest.mark.integration
 def test_detects_unparsable_output(tmp_path):
     t = write_exec(tmp_path / "garbage.py", '''#!/usr/bin/env python3
 import sys
@@ -343,6 +352,7 @@ def test_names_that_share_a_repro_file_are_refused(tmp_path):
 # --------------------------------------------------------------------------
 
 
+@pytest.mark.integration
 def test_persists_reproducing_input(tmp_path):
     t = write_exec(tmp_path / "crasher.py", '''#!/usr/bin/env python3
 import json, sys
@@ -359,6 +369,7 @@ json.loads(sys.stdin.read())
         assert Path(path).exists(), f"claimed input missing: {path}"
 
 
+@pytest.mark.integration
 def test_writes_nothing_outside_artifacts_dir(tmp_path):
     """A campaign must not pollute the target tree."""
     workdir = tmp_path / "repo"
@@ -374,6 +385,7 @@ json.loads(sys.stdin.read())
     assert before == after, f"target dir mutated: {after - before}"
 
 
+@pytest.mark.integration
 def test_text_mode_skips_json_contract(tmp_path):
     """A text-mode target has no JSON contract, so plain output is not a finding."""
     t = write_exec(tmp_path / "cat.py", '''#!/usr/bin/env python3
@@ -386,6 +398,7 @@ print("plain text output")
     assert r.returncode == 0, r.stdout
 
 
+@pytest.mark.integration
 def test_traceback_on_stderr_is_a_crash_even_with_exit_zero(tmp_path):
     """A target that swallows its own exit code still crashed."""
     t = write_exec(tmp_path / "liar.py", '''#!/usr/bin/env python3
@@ -429,6 +442,7 @@ def test_vectors_must_be_a_list(tmp_path):
     assert r.returncode == 2
 
 
+@pytest.mark.integration
 def test_warns_when_no_vectors_supplied(tmp_path):
     """A structural-only run must say bypass detection did not happen."""
     t = write_exec(tmp_path / "good.py", GOOD_GUARD)
