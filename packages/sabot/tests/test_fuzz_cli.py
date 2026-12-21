@@ -129,11 +129,15 @@ print(json.dumps({"ok": True}))
 
 
 def test_detects_hang(tmp_path):
+    # Hangs on the empty-stdin case only, so the run waits out one timeout, not one per
+    # corpus case (27 hung cases at 2 s took 54 s of the suite's 91 s).
     t = write_exec(tmp_path / "hanger.py", '''#!/usr/bin/env python3
-import time
-time.sleep(600)
+import sys, time
+if not sys.stdin.buffer.read():
+    time.sleep(600)
+print("{}")
 ''')
-    r = run_harness("--target", str(t), "--mode", "json", "--timeout", "2",
+    r = run_harness("--target", str(t), "--mode", "json", "--timeout", "1",
                     "--artifacts-dir", str(tmp_path / "a"))
     assert r.returncode == 1
     assert "HANG" in r.stdout

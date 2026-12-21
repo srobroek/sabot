@@ -2,7 +2,12 @@
 # A lane name is a job id in ci.yml. A personal account has no pool, so
 # every lane runs on ubuntu-latest.
 lanes:
-  test: {class: hosted}
+  # A PR that changes only these files skips the test lane. The tests read none of them: the
+  # shipped skill Markdown under packages/, the generator scripts, manifests and the lockfile
+  # stay in. A push, a dispatch and a schedule run every lane (force default).
+  test:
+    class: hosted
+    paths: ["**", "!docs/**", "!README.md", "!CHANGELOG.md", "!packages/sabot/CHANGELOG.md"]
   supply-chain: {class: hosted}
   security: {class: hosted}
   secrets-scan: {class: hosted}
