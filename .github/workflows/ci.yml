@@ -6,17 +6,19 @@ name: CI
 
 on:
   pull_request:
-    # edited: a retitled PR runs pr-title again. ready_for_review: ci-gate fails on a draft.
-    types: [opened, edited, synchronize, reopened, ready_for_review]
+    # ready_for_review: ci-gate fails on a draft. No edited or labeled: a retitle or a label change
+    # starts no run, so it cancels no check. pr-title runs again on the next push.
+    types: [opened, synchronize, reopened, ready_for_review]
   push:
     branches: [main]
   workflow_dispatch:
 
 permissions: {}
 
-# A new push cancels the PR's older run. Runs on main are never cancelled.
+# A new push cancels the PR's older run. Runs off a PR have their own group (event, sha, run id)
+# and are never cancelled.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  group: ${{ github.event.pull_request.number && format('ci-pr-{0}', github.event.pull_request.number) || format('ci-{0}-{1}-{2}', github.event_name, github.sha, github.run_id) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -46,8 +48,10 @@ jobs:
       # The test group (pytest) lives in pyproject.toml; there is no project to sync.
       command: uv run --group test pytest -q
       xdist: auto
-      # An ordinary PR deselects the integration tests (the real corpus run and the real timeout
-      # wait). Push and dispatch run them, and heavy.yml runs the whole suite on a release PR.
+      # An ordinary PR deselects the integration tests (the full structural corpus runs and the
+      # real timeout wait) and keeps one corpus run. Push and dispatch run the whole suite,
+      # nightly and a release PR run it through heavy.yml. srobroek is a personal account, which
+      # has no merge queue, so no merge_group trigger.
       args: ${{ github.event_name == 'pull_request' && '-m "not integration"' || '' }}
       setup: '{"tools": "uv@0.13.16", "install": "none"}'
 

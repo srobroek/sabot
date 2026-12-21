@@ -77,6 +77,8 @@ if __name__ == "__main__":
 
 
 def test_wellbehaved_target_structural_clean(tmp_path):
+    # The one test that runs the full structural corpus on an ordinary PR. The other corpus runs
+    # are marked integration (see pyproject.toml).
     t = write_exec(tmp_path / "good.py", GOOD_GUARD)
     r = run_harness("--target", str(t), "--mode", "json",
                     "--artifacts-dir", str(tmp_path / "a"))
@@ -117,6 +119,7 @@ def test_vectors_pass_on_correct_guard(tmp_path):
 # --------------------------------------------------------------------------
 
 
+@pytest.mark.integration
 def test_detects_crash_on_malformed_input(tmp_path):
     t = write_exec(tmp_path / "crasher.py", '''#!/usr/bin/env python3
 import json, sys
@@ -145,6 +148,7 @@ print("{}")
     assert "HANG" in r.stdout
 
 
+@pytest.mark.integration
 def test_detects_unparsable_output(tmp_path):
     t = write_exec(tmp_path / "garbage.py", '''#!/usr/bin/env python3
 import sys
@@ -349,6 +353,7 @@ def test_names_that_share_a_repro_file_are_refused(tmp_path):
 # --------------------------------------------------------------------------
 
 
+@pytest.mark.integration
 def test_persists_reproducing_input(tmp_path):
     t = write_exec(tmp_path / "crasher.py", '''#!/usr/bin/env python3
 import json, sys
@@ -365,6 +370,7 @@ json.loads(sys.stdin.read())
         assert Path(path).exists(), f"claimed input missing: {path}"
 
 
+@pytest.mark.integration
 def test_writes_nothing_outside_artifacts_dir(tmp_path):
     """A campaign must not pollute the target tree."""
     workdir = tmp_path / "repo"
@@ -380,6 +386,7 @@ json.loads(sys.stdin.read())
     assert before == after, f"target dir mutated: {after - before}"
 
 
+@pytest.mark.integration
 def test_text_mode_skips_json_contract(tmp_path):
     """A text-mode target has no JSON contract, so plain output is not a finding."""
     t = write_exec(tmp_path / "cat.py", '''#!/usr/bin/env python3
@@ -392,6 +399,7 @@ print("plain text output")
     assert r.returncode == 0, r.stdout
 
 
+@pytest.mark.integration
 def test_traceback_on_stderr_is_a_crash_even_with_exit_zero(tmp_path):
     """A target that swallows its own exit code still crashed."""
     t = write_exec(tmp_path / "liar.py", '''#!/usr/bin/env python3
@@ -435,6 +443,7 @@ def test_vectors_must_be_a_list(tmp_path):
     assert r.returncode == 2
 
 
+@pytest.mark.integration
 def test_warns_when_no_vectors_supplied(tmp_path):
     """A structural-only run must say bypass detection did not happen."""
     t = write_exec(tmp_path / "good.py", GOOD_GUARD)

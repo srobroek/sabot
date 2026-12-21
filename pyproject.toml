@@ -9,7 +9,8 @@ test = ["pytest==9.2.0", "pytest-xdist==3.9.0"]
 [tool.pytest.ini_options]
 testpaths = ["packages/sabot/tests"]
 addopts = "--strict-markers --strict-config -ra"
-# integration: runs the real harness over the full corpus or waits out a real timeout. Ordinary PRs
-# deselect it (-m "not integration", .github/workflows/ci.yml); push, dispatch, nightly and the
-# release PR run it.
+# integration: runs the real harness over the full structural corpus or waits out a real timeout.
+# Ordinary PRs deselect it (-m "not integration", .github/workflows/ci.yml) and keep one corpus
+# run, test_wellbehaved_target_structural_clean. Push, dispatch, nightly and the release PR run
+# all of them.
 markers = ["integration: slow real-invocation tests, deselected on ordinary PRs"]
