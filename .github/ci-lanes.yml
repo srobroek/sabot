@@ -15,7 +15,7 @@ lanes:
   # T3 (docs/test-tiers.md): the test run on the release PR. Hosted runner.
   heavy: {class: hosted, tier: heavy}
 # force overrides paths, never tiers. Setting it replaces v3's default (push, schedule and
-# workflow_dispatch run every lane), so those three are listed again. A merge group runs test in
+# workflow_dispatch bypass path filters for eligible lanes), so those three are listed again. A merge group runs test in
 # full, whatever the paths say: the queue commit is what lands on main.
 force:
   push: all
