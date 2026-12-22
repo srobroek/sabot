@@ -1,6 +1,7 @@
 # Tasks for developers. Run `task --list` for the list.
-# setup, lint, lint-changed, check, test, test-heavy and ci come from sjors-agentic/ci-workflows at an
-# exact release tag, which Renovate bumps (docs/taskfiles.md there). Its python.yml does not fit: this
+# check, test and test-heavy come from sjors-agentic/ci-workflows at an exact release tag, which Renovate
+# bumps (docs/taskfiles.md there). The repository has no prek config (.pre-commit-config.yaml), so the
+# shared lint, lint-changed, setup and ci are excluded, and ci is local. Its python.yml does not fit: this
 # repository has no [project] table and no pyright, and pytest sits in the `test` dependency group
 # (pyproject.toml), so check-python and test-python are local and run what CI runs
 # (.github/workflows/ci.yml). The Makefile stays as the other local entry point.
@@ -13,6 +14,7 @@ includes:
   ci:
     taskfile: https://github.com/sjors-agentic/ci-workflows.git//taskfiles/ci.yml?ref=v3.4.0
     flatten: true
+    excludes: [lint, lint-changed, setup, ci]
 
 tasks:
   default:
@@ -30,3 +32,9 @@ tasks:
     desc: "The pytest suite, as CI runs it. Pass pytest arguments after --: task test-python -- -m 'not integration'."
     cmds:
       - uv run --group test pytest -q {{.CLI_ARGS}}
+
+  ci:
+    desc: What CI runs - project-wide checks, then tests.
+    cmds:
+      - task: check
+      - task: test
