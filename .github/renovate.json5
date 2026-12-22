@@ -1,130 +1,35 @@
-// Renovate config. Automerge (minor, patch, digest, lock file maintenance) waits for the CI check: pytest (workflow "Tests").
-// Majors and 0.x versions never automerge.
+// Renovate config. Schedule, labels, automerge and grouping come from the shared preset
+// sjors-agentic/ci-workflows//renovate/default. Only repo-specific rules live here.
 {
-  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "extends": [
-    "config:recommended",
-    "helpers:pinGitHubActionDigests"
+  $schema: "https://docs.renovatebot.com/renovate-schema.json",
+  extends: ["github>sjors-agentic/ci-workflows//renovate/default"],
+  packageRules: [
+    {
+      description: "GHCR returns no release timestamps; do not hold its images forever",
+      matchDatasources: ["docker"],
+      matchPackageNames: ["ghcr.io/**"],
+      minimumReleaseAgeBehaviour: "timestamp-optional",
+    },
+    {
+      // matchCurrentVersion keeps 0.x minors out of the group, as in the shared preset.
+      description: "python minor and patch updates in one PR",
+      groupName: "python minor and patch",
+      matchManagers: ["pep621", "pip_requirements", "pip_setup", "pip-compile"],
+      matchUpdateTypes: ["minor", "patch"],
+      matchCurrentVersion: "!/^[^0-9]*0(\\.|$)/",
+    },
+    {
+      description: "container images minor and patch updates in one PR",
+      groupName: "container images",
+      matchManagers: ["dockerfile", "docker-compose"],
+      matchUpdateTypes: ["minor", "patch"],
+      matchCurrentVersion: "!/^[^0-9]*0(\\.|$)/",
+    },
+    {
+      description: "container images digest and pin updates join the same PR",
+      groupName: "container images",
+      matchManagers: ["dockerfile", "docker-compose"],
+      matchUpdateTypes: ["digest", "pin", "pinDigest"],
+    },
   ],
-  "timezone": "Asia/Dubai",
-  "schedule": [
-    "before 6am on Monday"
-  ],
-  "ignorePaths": [
-    "**/node_modules/**",
-    "**/bower_components/**",
-    "**/vendor/**"
-  ],
-  "dependencyDashboard": {
-    "enabled": true
-  },
-  "prConcurrentLimit": 5,
-  "prHourlyLimit": 2,
-  "automerge": false,
-  "platformAutomerge": false,
-  "automergeType": "pr",
-  "ignoreTests": false,
-  "internalChecksFilter": "strict",
-  "minimumReleaseAge": "3 days",
-  "rangeStrategy": "update-lockfile",
-  "labels": [
-    "dependencies"
-  ],
-  "vulnerabilityAlerts": {
-    "enabled": true,
-    "labels": [
-      "security"
-    ]
-  },
-  "lockFileMaintenance": {
-    "enabled": true,
-    "schedule": [
-      "before 6am on the first day of the month"
-    ],
-    "automerge": true,
-    "minimumReleaseAge": null
-  },
-  "packageRules": [
-    {
-      "description": "Automerge minor and patch updates (not 0.x) once CI passes",
-      "matchUpdateTypes": [
-        "minor",
-        "patch"
-      ],
-      "matchCurrentVersion": "!/^0/",
-      "automerge": true
-    },
-    {
-      "description": "Automerge digest and pin updates once CI passes",
-      "matchUpdateTypes": [
-        "digest",
-        "pin",
-        "pinDigest"
-      ],
-      "automerge": true
-    },
-    {
-      "description": "GHCR returns no release timestamps; do not hold its images forever",
-      "matchDatasources": [
-        "docker"
-      ],
-      "matchPackageNames": [
-        "ghcr.io/**"
-      ],
-      "minimumReleaseAgeBehaviour": "timestamp-optional"
-    },
-    {
-      "description": "python minor and patch updates",
-      "groupName": "python minor and patch",
-      "matchManagers": [
-        "pep621",
-        "pip_requirements",
-        "pip_setup",
-        "pip-compile"
-      ],
-      "matchUpdateTypes": [
-        "minor",
-        "patch"
-      ]
-    },
-    {
-      "description": "container images updates",
-      "groupName": "container images",
-      "matchManagers": [
-        "dockerfile",
-        "docker-compose"
-      ],
-      "matchUpdateTypes": [
-        "minor",
-        "patch",
-        "digest",
-        "pin",
-        "pinDigest"
-      ]
-    },
-    {
-      "description": "github actions updates",
-      "groupName": "github actions",
-      "matchManagers": [
-        "github-actions"
-      ],
-      "matchUpdateTypes": [
-        "minor",
-        "patch",
-        "digest",
-        "pin",
-        "pinDigest"
-      ]
-    },
-    {
-      "description": "Major updates open their own PR and carry a label",
-      "matchUpdateTypes": [
-        "major"
-      ],
-      "labels": [
-        "dependencies",
-        "major"
-      ]
-    }
-  ]
 }
