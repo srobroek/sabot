@@ -28,7 +28,7 @@ concurrency:
 
 jobs:
   plan:
-    uses: sjors-agentic/ci-workflows/.github/workflows/plan.yml@c0ab315ba374e21946ec9eeff203a073beb53b7f # v3.2.0
+    uses: sjors-agentic/ci-workflows/.github/workflows/plan.yml@0f5f5fbb3b1534fb94e4a5f83448cceb44d39c44 # v3.4.0
     permissions:
       contents: read
     with:
@@ -48,7 +48,7 @@ jobs:
   test:
     needs: plan
     if: ${{ !cancelled() && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.lanes).test }}
-    uses: sjors-agentic/ci-workflows/.github/workflows/test.yml@c0ab315ba374e21946ec9eeff203a073beb53b7f # v3.2.0
+    uses: sjors-agentic/ci-workflows/.github/workflows/test.yml@0f5f5fbb3b1534fb94e4a5f83448cceb44d39c44 # v3.4.0
     permissions:
       contents: read
     with:
@@ -68,7 +68,7 @@ jobs:
   supply-chain:
     needs: plan
     if: ${{ !cancelled() && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.lanes)['supply-chain'] }}
-    uses: sjors-agentic/ci-workflows/.github/workflows/supply-chain.yml@c0ab315ba374e21946ec9eeff203a073beb53b7f # v3.2.0
+    uses: sjors-agentic/ci-workflows/.github/workflows/supply-chain.yml@0f5f5fbb3b1534fb94e4a5f83448cceb44d39c44 # v3.4.0
     permissions:
       contents: read
     with:
@@ -80,7 +80,7 @@ jobs:
   security:
     needs: plan
     if: ${{ !cancelled() && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.lanes).security }}
-    uses: sjors-agentic/ci-workflows/.github/workflows/security.yml@c0ab315ba374e21946ec9eeff203a073beb53b7f # v3.2.0
+    uses: sjors-agentic/ci-workflows/.github/workflows/security.yml@0f5f5fbb3b1534fb94e4a5f83448cceb44d39c44 # v3.4.0
     permissions:
       contents: read
       actions: read
@@ -91,7 +91,7 @@ jobs:
   secrets-scan:
     needs: plan
     if: ${{ !cancelled() && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.lanes)['secrets-scan'] }}
-    uses: sjors-agentic/ci-workflows/.github/workflows/secrets-scan.yml@c0ab315ba374e21946ec9eeff203a073beb53b7f # v3.2.0
+    uses: sjors-agentic/ci-workflows/.github/workflows/secrets-scan.yml@0f5f5fbb3b1534fb94e4a5f83448cceb44d39c44 # v3.4.0
     permissions:
       contents: read
     with:
@@ -109,7 +109,7 @@ jobs:
   ci-gate:
     if: ${{ always() }}
     needs: [plan, test, supply-chain, security, secrets-scan, heavy]
-    uses: sjors-agentic/ci-workflows/.github/workflows/ci-gate.yml@c0ab315ba374e21946ec9eeff203a073beb53b7f # v3.2.0
+    uses: sjors-agentic/ci-workflows/.github/workflows/ci-gate.yml@0f5f5fbb3b1534fb94e4a5f83448cceb44d39c44 # v3.4.0
     permissions: {}
     with:
       needs: ${{ toJSON(needs) }}
