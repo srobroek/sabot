@@ -28,7 +28,7 @@ concurrency:
 
 jobs:
   plan:
-    uses: sjors-agentic/ci-workflows/.github/workflows/plan.yml@16834d4a6a9f9ac5842d8d380c5cdaac929750f2 # v3.6.0
+    uses: sjors-agentic/ci-workflows/.github/workflows/plan.yml@544f376abd2b5c105f52408287f6cd5b649e809c # v3.7.0
     permissions:
       contents: read
     with:
@@ -38,7 +38,7 @@ jobs:
       # the heavy tier (full tests, on the PR head in heavy.yml), not the test lane. Every file
       # counts as a release file, so a release branch never falls through to the full lanes.
       # pr-title.yml checks its title.
-      release-pr-lanes: '["supply-chain","security","secrets-scan"]'
+      release-pr-lanes: '["static-checks"]'
       release-pr-files: '["**"]'
       # No label opt-in: the heavy tier runs on dispatch, nightly and the release PR.
       heavy-label: ""
@@ -48,7 +48,7 @@ jobs:
   test:
     needs: plan
     if: ${{ !cancelled() && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.lanes).test }}
-    uses: sjors-agentic/ci-workflows/.github/workflows/test.yml@16834d4a6a9f9ac5842d8d380c5cdaac929750f2 # v3.6.0
+    uses: sjors-agentic/ci-workflows/.github/workflows/test.yml@544f376abd2b5c105f52408287f6cd5b649e809c # v3.7.0
     permissions:
       contents: read
     with:
@@ -63,39 +63,24 @@ jobs:
       args: ${{ github.event_name == 'pull_request' && '-m "not integration"' || '' }}
       setup: '{"tools": "uv@0.13.16", "install": "none"}'
 
-  # osv-scanner resolves .github/requirements-ci.txt to old pip, setuptools and certifi versions and
-  # reports advisories on them. They are reported, not blocking, until someone checks them.
-  supply-chain:
+  # supply-chain, security and secrets-scan are the three parts of one job (docs/static-checks.md): one runner and
+  # one setup. osv-scanner resolves .github/requirements-ci.txt to old pip, setuptools and certifi versions and
+  # reports advisories on them. They are reported, not blocking, until someone checks them. The Dockerfiles under
+  # references/containers are templates the sabotage skill ships, with local base images, so the digest pin check
+  # and trivy skip them.
+  static-checks:
     needs: plan
-    if: ${{ !cancelled() && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.lanes)['supply-chain'] }}
-    uses: sjors-agentic/ci-workflows/.github/workflows/supply-chain.yml@16834d4a6a9f9ac5842d8d380c5cdaac929750f2 # v3.6.0
-    permissions:
-      contents: read
-    with:
-      sarif: false
-      report-only: osv-scanner
-
-  # The Dockerfiles under references/containers are templates the sabotage skill ships, with local
-  # base images, so the digest pin check and trivy skip them.
-  security:
-    needs: plan
-    if: ${{ !cancelled() && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.lanes).security }}
-    uses: sjors-agentic/ci-workflows/.github/workflows/security.yml@16834d4a6a9f9ac5842d8d380c5cdaac929750f2 # v3.6.0
+    if: ${{ !cancelled() && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.lanes)['static-checks'] }}
+    uses: sjors-agentic/ci-workflows/.github/workflows/static-checks.yml@544f376abd2b5c105f52408287f6cd5b649e809c # v3.7.0
     permissions:
       contents: read
       actions: read
     with:
-      sarif: false
-      exclude-paths: packages/sabot/.apm/skills/sabotage/references/containers/*
-
-  secrets-scan:
-    needs: plan
-    if: ${{ !cancelled() && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.lanes)['secrets-scan'] }}
-    uses: sjors-agentic/ci-workflows/.github/workflows/secrets-scan.yml@16834d4a6a9f9ac5842d8d380c5cdaac929750f2 # v3.6.0
-    permissions:
-      contents: read
-    with:
-      sarif: false
+      supply-chain-sarif: false
+      supply-chain-report-only: osv-scanner
+      security-sarif: false
+      security-exclude-paths: packages/sabot/.apm/skills/sabotage/references/containers/*
+      secrets-scan-sarif: false
 
   # T3: the release gate's test run (heavy.yml). Runs on dispatch and a release PR, where it
   # tests the PR head. A skipped heavy job passes ci-gate.
@@ -108,8 +93,8 @@ jobs:
 
   ci-gate:
     if: ${{ always() }}
-    needs: [plan, test, supply-chain, security, secrets-scan, heavy]
-    uses: sjors-agentic/ci-workflows/.github/workflows/ci-gate.yml@16834d4a6a9f9ac5842d8d380c5cdaac929750f2 # v3.6.0
+    needs: [plan, test, static-checks, heavy]
+    uses: sjors-agentic/ci-workflows/.github/workflows/ci-gate.yml@544f376abd2b5c105f52408287f6cd5b649e809c # v3.7.0
     permissions: {}
     with:
       needs: ${{ toJSON(needs) }}

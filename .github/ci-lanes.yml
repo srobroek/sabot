@@ -9,9 +9,8 @@ lanes:
   test:
     class: hosted
     paths: ["**", "!docs/**", "!README.md", "!CHANGELOG.md", "!packages/sabot/CHANGELOG.md"]
-  supply-chain: {class: hosted}
-  security: {class: hosted}
-  secrets-scan: {class: hosted}
+  # supply-chain, security and secrets-scan are one job (static-checks.yml). The old lanes had no path filter or tier.
+  static-checks: {class: hosted}
   # T3 (docs/test-tiers.md): the test run on the release PR. Hosted runner.
   heavy: {class: hosted, tier: heavy}
 # force overrides paths, never tiers. Setting it replaces v3's default (push, schedule and
