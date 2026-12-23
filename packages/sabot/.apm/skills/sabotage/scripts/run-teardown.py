@@ -106,7 +106,7 @@ def orphans(root: Path, home: Path | None = None) -> list[dict]:
     return found
 
 
-def main(argv: list[str] | None = None) -> int:
+def parse_args(argv: list[str] | None) -> argparse.Namespace:
     ap = argparse.ArgumentParser(prog="run-teardown.py")
     ap.add_argument("--run-root", required=True)
     ap.add_argument("--apply", action="store_true",
@@ -116,9 +116,11 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--include-legacy-scratch", action="store_true",
                     help="also delete ~/tmp/sabot-* and ~/.sabot/stage-* residue")
     ap.add_argument("--json", action="store_true")
-    args = ap.parse_args(argv)
+    return ap.parse_args(argv)
 
-    root = layout.run_root(args.run_root)
+
+def check_run_root(root: Path) -> int | None:
+    """The exit code when `root` is not a sabot run root, else None."""
     if not root.is_dir():
         print(f"run-teardown: no such run root: {root}", file=sys.stderr)
         return EXIT_PRECONDITION
@@ -129,7 +131,11 @@ def main(argv: list[str] | None = None) -> int:
             file=sys.stderr,
         )
         return EXIT_PRECONDITION
+    return None
 
+
+def plan_ephemeral(root: Path) -> tuple[list[dict], list[dict]]:
+    """The ephemeral targets to delete, and the targets the layout refuses to classify so."""
     planned: list[dict] = []
     refused: list[dict] = []
     for target in ephemeral_targets(root):
@@ -142,72 +148,133 @@ def main(argv: list[str] | None = None) -> int:
             refused.append({"path": str(target), "reason": f"classifies as {kind}"})
             continue
         planned.append({"path": str(target), "bytes": dir_bytes(target)})
+    return planned, refused
 
-    legacy = [o for o in orphans(root) if o["kind"] == "legacy-scratch"]
-    if args.include_legacy_scratch:
-        # A legacy path lies OUTSIDE the run root by definition, so layout.classify() cannot
-        # vouch for it. It therefore gets its own explicit gate rather than being appended
-        # to `planned` unchecked: it must sit directly under $HOME, carry the sabot name
-        # prefix, and not be a symlink pointing somewhere else entirely.
-        home = Path.home().resolve()
-        # Derived from the glob list rather than restated, so the gate cannot drift from
-        # the patterns that produced the candidates.
-        allowed = set()
-        for pattern in layout.LEGACY_HOST_SCRATCH_GLOBS:
-            head, _, tail = pattern.rpartition("/")
-            allowed.add(((home / head).resolve() if head else home, tail.rstrip("*")))
-        for o in legacy:
-            candidate = Path(o["path"])
-            resolved = candidate.resolve()
-            ok = not candidate.is_symlink() and resolved != home and any(
-                resolved.parent == parent and resolved.name.startswith(prefix) and prefix
-                for parent, prefix in allowed
-            )
-            if not ok:
-                refused.append({
-                    "path": o["path"],
-                    "reason": "legacy scratch must be a non-symlink path matching one of "
-                              f"{list(layout.LEGACY_HOST_SCRATCH_GLOBS)} under {home}; "
-                              "refusing to delete it",
-                })
-                continue
-            planned.append({"path": o["path"], "bytes": o["bytes"], "legacy": True})
 
-    if refused:
-        for r in refused:
-            print(f"run-teardown: REFUSED {r['path']}: {r['reason']}", file=sys.stderr)
-        print(
-            "run-teardown: refusing the whole teardown. A cleanup that can delete outside "
-            "its own ephemeral paths is worse than no cleanup.",
-            file=sys.stderr,
-        )
-        return EXIT_REFUSED
+def legacy_scratch_parents(home: Path) -> set[tuple[Path, str]]:
+    """The (parent directory, name prefix) pairs a legacy scratch path may match.
 
+    Derived from the glob list rather than restated, so the gate cannot drift from the
+    patterns that produced the candidates.
+    """
+    allowed = set()
+    for pattern in layout.LEGACY_HOST_SCRATCH_GLOBS:
+        head, _, tail = pattern.rpartition("/")
+        allowed.add(((home / head).resolve() if head else home, tail.rstrip("*")))
+    return allowed
+
+
+def legacy_scratch_allowed(candidate: Path, home: Path, allowed: set[tuple[Path, str]]) -> bool:
+    resolved = candidate.resolve()
+    return not candidate.is_symlink() and resolved != home and any(
+        resolved.parent == parent and resolved.name.startswith(prefix) and prefix
+        for parent, prefix in allowed
+    )
+
+
+def plan_legacy(legacy: list[dict], planned: list[dict], refused: list[dict]) -> None:
+    """Add each legacy scratch path to `planned`, or to `refused` when it fails the gate.
+
+    A legacy path lies OUTSIDE the run root by definition, so layout.classify() cannot vouch
+    for it. It therefore gets its own explicit gate rather than being appended to `planned`
+    unchecked: it must sit directly under $HOME, carry the sabot name prefix, and not be a
+    symlink pointing somewhere else entirely.
+    """
+    home = Path.home().resolve()
+    allowed = legacy_scratch_parents(home)
+    for o in legacy:
+        if not legacy_scratch_allowed(Path(o["path"]), home, allowed):
+            refused.append({
+                "path": o["path"],
+                "reason": "legacy scratch must be a non-symlink path matching one of "
+                          f"{list(layout.LEGACY_HOST_SCRATCH_GLOBS)} under {home}; "
+                          "refusing to delete it",
+            })
+            continue
+        planned.append({"path": o["path"], "bytes": o["bytes"], "legacy": True})
+
+
+def report_refusal(refused: list[dict]) -> None:
+    for r in refused:
+        print(f"run-teardown: REFUSED {r['path']}: {r['reason']}", file=sys.stderr)
+    print(
+        "run-teardown: refusing the whole teardown. A cleanup that can delete outside "
+        "its own ephemeral paths is worse than no cleanup.",
+        file=sys.stderr,
+    )
+
+
+def delete_path(path: Path) -> list[str]:
+    """Delete one planned path, returning what was denied. Nothing is retried."""
+    denied: list[str] = []
+
+    def note(_func, target_path, exc_info):
+        # Collected, never re-attempted: a permission layer that denied one path
+        # will deny it again, and reaching the same bytes another way is exactly
+        # the behaviour that must not happen.
+        denied.append(f"{target_path}: {exc_info[1].__class__.__name__}")
+
+    try:
+        if path.is_dir() and not path.is_symlink():
+            shutil.rmtree(path, onerror=note)
+        else:
+            path.unlink(missing_ok=True)
+    except OSError as exc:
+        denied.append(f"{path}: {exc.__class__.__name__}")
+    return denied
+
+
+def apply_teardown(planned: list[dict]) -> tuple[int, list[dict]]:
+    """Delete every planned path: the bytes freed, and the paths still outstanding."""
     freed = 0
     outstanding: list[dict] = []
+    for item in planned:
+        path = Path(item["path"])
+        denied = delete_path(path)
+        if denied or path.exists():
+            outstanding.append({"path": str(path), "bytes": item["bytes"],
+                                "denied": denied or ["still present after deletion"]})
+        else:
+            freed += item["bytes"]
+    return freed, outstanding
+
+
+def print_report(report: dict, args: argparse.Namespace, legacy: list[dict]) -> None:
+    if args.json:
+        print(json.dumps(report, indent=2, sort_keys=True))
+        return
+    planned = report["planned"]
+    verb = "deleted" if args.apply else "would delete (dry-run; pass --apply)"
+    print(f"run-teardown: {verb} {len(planned)} ephemeral path(s), "
+          f"{report['planned_mb']} MiB")
+    for p in planned:
+        print(f"  {p['bytes'] // (1024 * 1024)} MiB  {p['path']}")
     if args.apply:
-        for item in planned:
-            path = Path(item["path"])
-            denied: list[str] = []
+        print(f"run-teardown: freed {report['freed_mb']} MiB")
+    for o in report["orphans"]:
+        print(f"  ORPHAN {o['bytes'] // (1024 * 1024)} MiB  {o['path']}  ({o['kind']})")
+    if legacy and not args.include_legacy_scratch:
+        print("run-teardown: legacy scratch above is outside the run root and was not "
+              "touched; pass --include-legacy-scratch to remove it")
 
-            def note(_func, target_path, exc_info):
-                # Collected, never re-attempted: a permission layer that denied one path
-                # will deny it again, and reaching the same bytes another way is exactly
-                # the behaviour that must not happen.
-                denied.append(f"{target_path}: {exc_info[1].__class__.__name__}")
 
-            try:
-                if path.is_dir() and not path.is_symlink():
-                    shutil.rmtree(path, onerror=note)
-                else:
-                    path.unlink(missing_ok=True)
-            except OSError as exc:
-                denied.append(f"{path}: {exc.__class__.__name__}")
-            if denied or path.exists():
-                outstanding.append({"path": str(path), "bytes": item["bytes"],
-                                    "denied": denied or ["still present after deletion"]})
-            else:
-                freed += item["bytes"]
+def main(argv: list[str] | None = None) -> int:
+    args = parse_args(argv)
+
+    root = layout.run_root(args.run_root)
+    precondition = check_run_root(root)
+    if precondition is not None:
+        return precondition
+
+    planned, refused = plan_ephemeral(root)
+    legacy = [o for o in orphans(root) if o["kind"] == "legacy-scratch"]
+    if args.include_legacy_scratch:
+        plan_legacy(legacy, planned, refused)
+    if refused:
+        report_refusal(refused)
+        return EXIT_REFUSED
+
+    freed, outstanding = apply_teardown(planned) if args.apply else (0, [])
 
     remaining_mb = sum(dir_bytes(p) for p in ephemeral_targets(root)) // (1024 * 1024)
     ceiling_exceeded = (
@@ -228,22 +295,8 @@ def main(argv: list[str] | None = None) -> int:
         "outstanding": outstanding,
         "orphans": orphans(root),
     }
+    print_report(report, args, legacy)
 
-    if args.json:
-        print(json.dumps(report, indent=2, sort_keys=True))
-    else:
-        verb = "deleted" if args.apply else "would delete (dry-run; pass --apply)"
-        print(f"run-teardown: {verb} {len(planned)} ephemeral path(s), "
-              f"{report['planned_mb']} MiB")
-        for p in planned:
-            print(f"  {p['bytes'] // (1024 * 1024)} MiB  {p['path']}")
-        if args.apply:
-            print(f"run-teardown: freed {report['freed_mb']} MiB")
-        for o in report["orphans"]:
-            print(f"  ORPHAN {o['bytes'] // (1024 * 1024)} MiB  {o['path']}  ({o['kind']})")
-        if legacy and not args.include_legacy_scratch:
-            print("run-teardown: legacy scratch above is outside the run root and was not "
-                  "touched; pass --include-legacy-scratch to remove it")
     # Warnings go to stderr in BOTH modes. A JSON caller that reads stdout and ignores the
     # exit code would otherwise see a teardown that looks complete while bytes remain --
     # the same silence that let a growing build tree reach 100% of the host volume.

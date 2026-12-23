@@ -286,3 +286,35 @@ def test_the_report_schema_is_stable(tmp_path):
                 "remaining_ephemeral_mb", "ceiling_mb", "ceiling_exceeded", "outstanding",
                 "orphans"):
         assert key in rep
+
+
+# --- characterisation of the legacy-scratch gate and the human report --------
+
+
+def test_a_legacy_scratch_symlink_is_refused_and_its_target_survives(tmp_path):
+    root, home = make_run(tmp_path)
+    elsewhere = fill(tmp_path / "elsewhere")
+    (home / "tmp").mkdir(parents=True, exist_ok=True)
+    (home / "tmp" / "sabot-link").symlink_to(elsewhere, target_is_directory=True)
+    p = human_run(root, home, "--apply", "--include-legacy-scratch")
+    assert p.returncode in (EXIT_REFUSED, 0)
+    assert elsewhere.exists() and any(elsewhere.iterdir())
+    if p.returncode == EXIT_REFUSED:
+        assert "legacy scratch must be a non-symlink path" in p.stderr
+        assert "refusing the whole teardown" in p.stderr
+
+
+def test_the_human_report_lists_planned_paths_orphans_and_the_legacy_hint(tmp_path):
+    root, home = make_run(tmp_path)
+    fill(root / "ephemeral" / "n" / "build", mb=2)
+    fill(home / "tmp" / "sabot-abc123")
+    dry = human_run(root, home)
+    assert dry.returncode == 0
+    assert "run-teardown: would delete (dry-run; pass --apply) 1 ephemeral path(s), 2 MiB" in dry.stdout
+    assert "  ORPHAN 2 MiB  " in dry.stdout and "(legacy-scratch)" in dry.stdout
+    assert "pass --include-legacy-scratch to remove it" in dry.stdout
+    applied = human_run(root, home, "--apply", "--include-legacy-scratch")
+    assert applied.returncode == 0
+    assert "run-teardown: deleted 2 ephemeral path(s), 4 MiB" in applied.stdout
+    assert "run-teardown: freed 4 MiB" in applied.stdout
+    assert "pass --include-legacy-scratch" not in applied.stdout

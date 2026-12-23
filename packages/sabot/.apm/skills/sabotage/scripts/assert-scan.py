@@ -196,7 +196,10 @@ def clear_output(path: Path) -> str | None:
     return None
 
 
-def main(argv: list[str] | None = None) -> int:
+Refusal = tuple[int, str]  # the exit code and the message _finish reports
+
+
+def parse_args(argv: list[str] | None) -> tuple[argparse.Namespace, list[str]]:
     ap = argparse.ArgumentParser(prog="assert-scan.py", add_help=True)
     ap.add_argument("--output", required=True, help="the file the scanner writes")
     ap.add_argument("--tool", default="", help="name, for the messages only")
@@ -221,6 +224,131 @@ def main(argv: list[str] | None = None) -> int:
     if args.min_files < 1:
         ap.error("--min-files must be at least 1: zero files scanned is NOT EXECUTED, "
                  "so a threshold of zero disables the only check that matters here")
+    return args, cmd
+
+
+def note(report: dict, name: str, ok: bool, detail: str) -> bool:
+    report["checks"].append({"name": name, "ok": ok, "detail": detail})
+    return ok
+
+
+def run_scanner(report: dict, cmd: list[str], output: Path, tool: str) -> tuple[int, Refusal | None]:
+    """Clear the previous output and run the scanner: its exit code, or why it never ran."""
+    output.parent.mkdir(parents=True, exist_ok=True)
+    problem = clear_output(output)
+    if not note(report, "output_cleared_before_run", problem is None,
+                problem or f"{output} absent before the run"):
+        return 0, (EXIT_NOT_EXECUTED,
+                   "the previous output could not be cleared, so a stale result "
+                   "could be read as this run's")
+
+    env = {**os.environ, **LOCALE_ENV}
+    try:
+        rc = subprocess.run(cmd, env=env).returncode
+    except OSError as exc:
+        note(report, "scanner_invoked", False, f"could not execute {cmd[0]}: {exc}")
+        return 0, (EXIT_NOT_EXECUTED, f"{tool} did not execute")
+    note(report, "scanner_invoked", True, f"rc={rc}")
+    return rc, None
+
+
+def check_output_file(report: dict, output: Path, tool: str) -> Refusal | None:
+    """The output must exist and be non-empty, or the scan did not run."""
+    if not note(report, "output_exists", output.is_file(),
+                f"{output} exists" if output.is_file()
+                else f"{output} was not written, so there is no result to read"):
+        return EXIT_NOT_EXECUTED, f"{tool} wrote no output"
+
+    size = output.stat().st_size
+    if not note(report, "output_non_empty", size > 0, f"{size} byte(s)"):
+        return (EXIT_NOT_EXECUTED,
+                f"{tool} left a zero-byte output; a blanked report reads as zero findings")
+    return None
+
+
+def parse_output(report: dict, output: Path, fmt: str, tool: str):
+    """The parsed report document (None for text), or why it cannot be read."""
+    if fmt == "text":
+        note(report, "output_parses", True, "text format: parsing not applicable")
+        return None, None
+    try:
+        doc = json.loads(output.read_text(errors="replace"))
+    except ValueError as exc:
+        note(report, "output_parses", False, f"{fmt} did not parse: {exc}")
+        return None, (EXIT_NOT_EXECUTED, f"{tool} wrote an unparseable report")
+    note(report, "output_parses", True, f"{fmt} parsed")
+    return doc, None
+
+
+def count_files(doc, output: Path):
+    if doc is None:
+        lines = sum(1 for _ in output.read_text(errors="replace").splitlines() if _.strip())
+        return lines, "non-blank lines (text format has no file count)"
+    return scanned_count(doc)
+
+
+def unreported_coverage_refusal(report: dict, doc, how: str, rc: int, args: argparse.Namespace,
+                                tool: str) -> Refusal | None:
+    """A report naming no scanned file is refused when its errors, exit code or threshold demand a count."""
+    note(report, "coverage_reported", False, f"{how}, which a clean report in a format with "
+         "no coverage field also looks like")
+    errors = error_count(doc)
+    refusal = None
+    if errors:
+        refusal = (f"{tool}'s report lists {errors} error(s) and names no scanned file. "
+                   "An error is a file the tool failed on, not coverage, so an "
+                   "errors-only report is not evidence of a scan.")
+    elif rc != 0:
+        refusal = (f"{tool} exited {rc} and its report carries neither a file count "
+                   "nor a finding, so nothing shows it scanned anything.")
+    elif args.min_files > 1:
+        refusal = (f"--min-files {args.min_files} needs a file count, and {tool}'s "
+                   "report format carries none.")
+    if refusal:
+        return EXIT_NOT_EXECUTED, refusal + " Record it as NOT EXECUTED with that reason."
+    return None
+
+
+def file_threshold_refusal(report: dict, files: int, how: str, min_files: int,
+                           tool: str) -> Refusal | None:
+    if note(report, "nonzero_files_scanned", files >= min_files,
+            f"{files} file(s) via {how}, threshold {min_files}"):
+        return None
+    return (
+        EXIT_NOT_EXECUTED,
+        f"{tool} reports {files} file(s) scanned. Record this as NOT EXECUTED with "
+        "that reason. Zero files scanned and zero findings are the same bytes on "
+        "disk; do not report it as a clean scan, and do not retry it as though it "
+        "were transient.",
+    )
+
+
+def coverage_refusal(report: dict, doc, files, how: str, rc: int, args: argparse.Namespace,
+                     tool: str) -> Refusal | None:
+    if files is None:
+        return unreported_coverage_refusal(report, doc, how, rc, args, tool)
+    return file_threshold_refusal(report, files, how, args.min_files, tool)
+
+
+def final_verdict(report: dict, files, rc: int, tool: str) -> Refusal:
+    """The exit code and message once every check has passed."""
+    if rc != 0:
+        return (
+            EXIT_TOOL_FAILED,
+            f"{tool} scanned {files} file(s) and then exited {rc}; classify it with "
+            "classify-failure.py before calling it a target defect",
+        )
+    if files is None:
+        return (0, f"{tool} exited 0 with a fresh, parseable, clean report whose format "
+                   "names no scanned file. Record its coverage as UNREPORTED, not as a "
+                   "file count.")
+    if report["findings"] is not None:
+        return 0, f"{tool} scanned {files} file(s); {report['findings']} finding(s) recorded"
+    return 0, f"{tool} scanned {files} file(s)"
+
+
+def main(argv: list[str] | None = None) -> int:
+    args, cmd = parse_args(argv)
 
     output = Path(args.output).expanduser()
     tool = args.tool or (cmd[0] if cmd else "the scanner")
@@ -232,115 +360,41 @@ def main(argv: list[str] | None = None) -> int:
         "checks": [],
     }
 
-    def note(name: str, ok: bool, detail: str) -> bool:
-        report["checks"].append({"name": name, "ok": ok, "detail": detail})
-        return ok
+    def finish(refusal: Refusal) -> int:
+        return _finish(report, refusal[0], args.as_json, refusal[1])
 
     rc = 0
     if not args.verify_only:
-        output.parent.mkdir(parents=True, exist_ok=True)
-        problem = clear_output(output)
-        if not note("output_cleared_before_run", problem is None,
-                    problem or f"{output} absent before the run"):
-            return _finish(report, EXIT_NOT_EXECUTED, args.as_json,
-                           "the previous output could not be cleared, so a stale result "
-                           "could be read as this run's")
-
-        env = {**os.environ, **LOCALE_ENV}
-        try:
-            proc = subprocess.run(cmd, env=env)
-            rc = proc.returncode
-        except OSError as exc:
-            note("scanner_invoked", False, f"could not execute {cmd[0]}: {exc}")
-            return _finish(report, EXIT_NOT_EXECUTED, args.as_json,
-                           f"{tool} did not execute")
-        note("scanner_invoked", True, f"rc={rc}")
+        rc, refusal = run_scanner(report, cmd, output, tool)
+        if refusal:
+            return finish(refusal)
     report["rc"] = rc
 
-    if not note("output_exists", output.is_file(),
-                f"{output} exists" if output.is_file()
-                else f"{output} was not written, so there is no result to read"):
-        return _finish(report, EXIT_NOT_EXECUTED, args.as_json,
-                       f"{tool} wrote no output")
+    refusal = check_output_file(report, output, tool)
+    if refusal:
+        return finish(refusal)
 
-    size = output.stat().st_size
-    if not note("output_non_empty", size > 0, f"{size} byte(s)"):
-        return _finish(report, EXIT_NOT_EXECUTED, args.as_json,
-                       f"{tool} left a zero-byte output; a blanked report reads as zero "
-                       "findings")
+    doc, refusal = parse_output(report, output, args.format, tool)
+    if refusal:
+        return finish(refusal)
 
-    doc = None
-    if args.format == "text":
-        note("output_parses", True, "text format: parsing not applicable")
-    else:
-        try:
-            doc = json.loads(output.read_text(errors="replace"))
-            note("output_parses", True, f"{args.format} parsed")
-        except ValueError as exc:
-            note("output_parses", False, f"{args.format} did not parse: {exc}")
-            return _finish(report, EXIT_NOT_EXECUTED, args.as_json,
-                           f"{tool} wrote an unparseable report")
-
-    if doc is None:
-        lines = sum(1 for _ in output.read_text(errors="replace").splitlines() if _.strip())
-        files, how = lines, "non-blank lines (text format has no file count)"
-    else:
-        files, how = scanned_count(doc)
+    files, how = count_files(doc, output)
     report["files_scanned"] = files
     report["files_scanned_source"] = how
     report["findings"] = findings_count(doc) if doc is not None else None
     report["coverage_reported"] = files is not None
 
-    if files is None:
-        note("coverage_reported", False, f"{how}, which a clean report in a format with "
-             "no coverage field also looks like")
-        errors = error_count(doc)
-        refusal = None
-        if errors:
-            refusal = (f"{tool}'s report lists {errors} error(s) and names no scanned file. "
-                       "An error is a file the tool failed on, not coverage, so an "
-                       "errors-only report is not evidence of a scan.")
-        elif rc != 0:
-            refusal = (f"{tool} exited {rc} and its report carries neither a file count "
-                       "nor a finding, so nothing shows it scanned anything.")
-        elif args.min_files > 1:
-            refusal = (f"--min-files {args.min_files} needs a file count, and {tool}'s "
-                       "report format carries none.")
-        if refusal:
-            return _finish(report, EXIT_NOT_EXECUTED, args.as_json,
-                           refusal + " Record it as NOT EXECUTED with that reason.")
-    elif not note("nonzero_files_scanned", files >= args.min_files,
-                  f"{files} file(s) via {how}, threshold {args.min_files}"):
-        return _finish(
-            report, EXIT_NOT_EXECUTED, args.as_json,
-            f"{tool} reports {files} file(s) scanned. Record this as NOT EXECUTED with "
-            "that reason. Zero files scanned and zero findings are the same bytes on "
-            "disk; do not report it as a clean scan, and do not retry it as though it "
-            "were transient.",
-        )
+    refusal = coverage_refusal(report, doc, files, how, rc, args, tool)
+    if refusal:
+        return finish(refusal)
 
     unparsed = partial_parse_files(doc)
     report["partial_parse_files"] = sorted(unparsed)
-    note("fully_parsed", not unparsed,
+    note(report, "fully_parsed", not unparsed,
          "no PartialParsing" if not unparsed
          else f"{len(unparsed)} file(s) only partly parsed: {sorted(unparsed)[:5]}")
 
-    if rc != 0:
-        return _finish(
-            report, EXIT_TOOL_FAILED, args.as_json,
-            f"{tool} scanned {files} file(s) and then exited {rc}; classify it with "
-            "classify-failure.py before calling it a target defect",
-        )
-    if files is None:
-        return _finish(report, 0, args.as_json,
-                       f"{tool} exited 0 with a fresh, parseable, clean report whose format "
-                       "names no scanned file. Record its coverage as UNREPORTED, not as a "
-                       "file count.")
-    return _finish(report, 0, args.as_json,
-                   f"{tool} scanned {files} file(s); "
-                   f"{report['findings']} finding(s) recorded"
-                   if report["findings"] is not None
-                   else f"{tool} scanned {files} file(s)")
+    return finish(final_verdict(report, files, rc, tool))
 
 
 def _finish(report: dict, code: int, as_json: bool, message: str) -> int:
