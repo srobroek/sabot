@@ -14,7 +14,7 @@ permissions: {}
 
 jobs:
   since:
-    uses: sjors-agentic/ci-workflows/.github/workflows/nightly-since.yml@e8f08c94d8e81f04adef68b00203fc6ef20312a6 # v3.5.0
+    uses: sjors-agentic/ci-workflows/.github/workflows/nightly-since.yml@eb63735ff426eb8373feadb52f2de828c5398242 # v3.5.2
     permissions:
       contents: read
       actions: read
@@ -22,7 +22,7 @@ jobs:
   plan:
     needs: since
     if: ${{ !cancelled() }}
-    uses: sjors-agentic/ci-workflows/.github/workflows/plan.yml@e8f08c94d8e81f04adef68b00203fc6ef20312a6 # v3.5.0
+    uses: sjors-agentic/ci-workflows/.github/workflows/plan.yml@eb63735ff426eb8373feadb52f2de828c5398242 # v3.5.2
     permissions:
       contents: read
     with:
@@ -37,7 +37,7 @@ jobs:
       contents: read
 
   supply-chain:
-    uses: sjors-agentic/ci-workflows/.github/workflows/supply-chain.yml@e8f08c94d8e81f04adef68b00203fc6ef20312a6 # v3.5.0
+    uses: sjors-agentic/ci-workflows/.github/workflows/supply-chain.yml@eb63735ff426eb8373feadb52f2de828c5398242 # v3.5.2
     permissions:
       contents: read
     with:
@@ -45,7 +45,7 @@ jobs:
       report-only: osv-scanner
 
   security:
-    uses: sjors-agentic/ci-workflows/.github/workflows/security.yml@e8f08c94d8e81f04adef68b00203fc6ef20312a6 # v3.5.0
+    uses: sjors-agentic/ci-workflows/.github/workflows/security.yml@eb63735ff426eb8373feadb52f2de828c5398242 # v3.5.2
     permissions:
       contents: read
       actions: read
