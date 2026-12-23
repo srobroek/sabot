@@ -289,7 +289,7 @@ def image_inventory(engine: str, image: str, timeout: int = 180) -> dict:
     }
 
 
-def main(argv: list[str] | None = None) -> int:
+def parse_args(argv: list[str] | None) -> argparse.Namespace:
     ap = argparse.ArgumentParser(prog="run-preflight.py")
     ap.add_argument("--target", required=True, help="the repo under audit")
     ap.add_argument("--run-id", required=True)
@@ -305,46 +305,40 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--skip-image-probe", action="store_true",
                     help="skip --list-tools; the inventory is then unknown, not empty")
     ap.add_argument("--json-out", help="defaults to <run-root>/preflight.json")
-    args = ap.parse_args(argv)
+    return ap.parse_args(argv)
 
-    target = Path(args.target).expanduser().resolve()
-    if not target.is_dir():
-        print(f"run-preflight: --target is not a dir: {target}", file=sys.stderr)
-        return EXIT_USAGE
-    if "/" in args.run_id or args.run_id != layout.slug(args.run_id):
-        print(
-            f"run-preflight: --run-id must already be slug-shaped; "
-            f"try {layout.slug(args.run_id)!r}",
-            file=sys.stderr,
-        )
-        return EXIT_USAGE
 
-    root = layout.run_root(target / ".sabot" / args.run_id)
-    layout.init(root)
-    record_path = Path(args.json_out) if args.json_out else Path(layout.paths(root)["SABOT_PREFLIGHT"])
+def add_check(checks: list[dict], name: str, ok: bool, detail: str, fatal: bool = True) -> bool:
+    checks.append({"name": name, "ok": bool(ok), "fatal": fatal, "detail": detail})
+    return bool(ok)
 
-    checks: list[dict] = []
 
-    def check(name: str, ok: bool, detail: str, fatal: bool = True) -> bool:
-        checks.append({"name": name, "ok": bool(ok), "fatal": fatal, "detail": detail})
-        return bool(ok)
-
+def check_runtime(checks: list[dict]) -> tuple[str | None, str]:
+    """The container engine, and its current context."""
     engine = next((e for e in ("docker", "finch") if shutil.which(e)), None)
-    check("container_runtime", engine is not None,
-          f"engine={engine}" if engine else "no docker/finch on PATH")
+    add_check(checks, "container_runtime", engine is not None,
+              f"engine={engine}" if engine else "no docker/finch on PATH")
     ctx = ""
     if engine:
         _, ctx_out = _run([engine, "context", "show"], timeout=20)
         ctx = _first_line(ctx_out)
+    return engine, ctx
 
+
+def check_git(checks: list[dict], target: Path) -> tuple[str, bool | None]:
+    """The target's HEAD commit and whether its worktree is dirty."""
     git = shutil.which("git")
-    check("git_present", git is not None, "git on PATH" if git else "no git on PATH")
+    add_check(checks, "git_present", git is not None, "git on PATH" if git else "no git on PATH")
     rc, out = _run(["git", "rev-parse", "HEAD"], cwd=target)
     head = _first_line(out) if rc == 0 else ""
-    check("target_is_git_repo", rc == 0, head or out.strip()[:200])
+    add_check(checks, "target_is_git_repo", rc == 0, head or out.strip()[:200])
     rc, dirty_out = _run(["git", "status", "--porcelain"], cwd=target)
     dirty = bool(dirty_out.strip()) if rc == 0 else None
+    return head, dirty
 
+
+def check_bd(checks: list[dict], target: Path) -> tuple[str | None, bool]:
+    """Whether `bd` is on PATH and answers from the repo root."""
     # `bd` must answer FROM THE REPO ROOT: the store is discovered relative to cwd, so a
     # `bd` that works in $HOME and not here is the same as no bd at all.
     #
@@ -352,7 +346,7 @@ def main(argv: list[str] | None = None) -> int:
     # returns nothing on a query, and a whole wisp set once read as "no work exists"
     # because of it. Every bd call in this skill uses --label.
     bd = shutil.which("bd")
-    check("bd_present", bd is not None, "bd on PATH" if bd else "no bd on PATH")
+    add_check(checks, "bd_present", bd is not None, "bd on PATH" if bd else "no bd on PATH")
     bd_ok, bd_detail = False, "not attempted"
     if bd:
         rc, out = _run(["bd", "ready", "--json"], cwd=target, timeout=60)
@@ -364,55 +358,62 @@ def main(argv: list[str] | None = None) -> int:
                 bd_ok, bd_detail = True, f"`bd ready --json` answers from {target}"
             except ValueError:
                 bd_detail = "`bd ready --json` did not return JSON from the repo root"
-    check("bd_runnable_from_repo_root", bd_ok, bd_detail)
+    add_check(checks, "bd_runnable_from_repo_root", bd_ok, bd_detail)
+    return bd, bd_ok
 
-    images: dict[str, dict] = {}
-    for img in args.image:
-        if not engine:
-            images[img] = {"present": False, "error": "no container runtime"}
-            continue
-        rc, out = _run([engine, "image", "inspect", img], timeout=60)
-        if rc != 0:
-            images[img] = {"present": False,
-                           "error": "absent, or a corrupt content blob presenting as absent"}
-            continue
-        if args.skip_image_probe:
-            images[img] = {"present": True, "tools": None,
-                           "note": "inventory not probed (--skip-image-probe): unknown, not empty"}
-        else:
-            images[img] = image_inventory(engine, img)
-    check("images_present", all(v.get("present") for v in images.values()) if images else True,
-          ", ".join(f"{k}={'ok' if v.get('present') else v.get('error')}" for k, v in images.items())
-          or "no --image given")
 
-    missing_tools: list[str] = []
-    for tool in args.require_tool:
-        found = any(
-            (v.get("tools") or {}).get(tool, {}).get("present") for v in images.values()
-        )
-        if not found:
-            missing_tools.append(tool)
-    check("required_tools_present", not missing_tools,
-          f"missing from every image: {missing_tools}" if missing_tools
-          else f"all present: {args.require_tool}")
+def probe_image(engine: str | None, img: str, skip_probe: bool) -> dict:
+    if not engine:
+        return {"present": False, "error": "no container runtime"}
+    rc, _ = _run([engine, "image", "inspect", img], timeout=60)
+    if rc != 0:
+        return {"present": False,
+                "error": "absent, or a corrupt content blob presenting as absent"}
+    if skip_probe:
+        return {"present": True, "tools": None,
+                "note": "inventory not probed (--skip-image-probe): unknown, not empty"}
+    return image_inventory(engine, img)
 
+
+def check_images(checks: list[dict], engine: str | None, args: argparse.Namespace) -> dict[str, dict]:
+    images = {img: probe_image(engine, img, args.skip_image_probe) for img in args.image}
+    add_check(checks, "images_present",
+              all(v.get("present") for v in images.values()) if images else True,
+              ", ".join(f"{k}={'ok' if v.get('present') else v.get('error')}" for k, v in images.items())
+              or "no --image given")
+    return images
+
+
+def check_required_tools(checks: list[dict], required: list[str], images: dict[str, dict]) -> None:
+    missing_tools = [
+        tool for tool in required
+        if not any((v.get("tools") or {}).get(tool, {}).get("present") for v in images.values())
+    ]
+    add_check(checks, "required_tools_present", not missing_tools,
+              f"missing from every image: {missing_tools}" if missing_tools
+              else f"all present: {required}")
+
+
+def check_capacity(checks: list[dict], root: Path, target: Path, engine: str | None,
+                   args: argparse.Namespace) -> dict:
+    """Disk and memory checks, and the concurrency they allow."""
     disk_free = free_mb(root)
-    check("free_disk", disk_free >= args.min_free_mb,
-          f"{disk_free} MiB free at {root}, threshold {args.min_free_mb} MiB")
+    add_check(checks, "free_disk", disk_free >= args.min_free_mb,
+              f"{disk_free} MiB free at {root}, threshold {args.min_free_mb} MiB")
 
     est = estimate_resources(target)
     hmem, ncpu, hmem_src, hmem_measured = host_capacity(engine)
     usable_mem = max(0, hmem - VM_RESERVE_MB) if hmem_measured else None
     # An unknown pool is refused, never assumed to fit: the laptop's memory is not the VM's.
     fits_mem = usable_mem is not None and est["per_node_mem_mb"] <= usable_mem
-    check("target_fits_memory", fits_mem,
-          f"needs {est['per_node_mem_mb']} MiB/node; usable "
-          f"{usable_mem if usable_mem is not None else 'UNKNOWN'} MiB of "
-          f"{hmem if hmem is not None else 'UNKNOWN'} MiB ({hmem_src})")
+    add_check(checks, "target_fits_memory", fits_mem,
+              f"needs {est['per_node_mem_mb']} MiB/node; usable "
+              f"{usable_mem if usable_mem is not None else 'UNKNOWN'} MiB of "
+              f"{hmem if hmem is not None else 'UNKNOWN'} MiB ({hmem_src})")
     fits_disk = disk_free * DISK_PLAN_FRACTION >= est["per_node_disk_mb"]
-    check("target_fits_disk", fits_disk,
-          f"needs {est['per_node_disk_mb']} MiB/node; plannable "
-          f"{int(disk_free * DISK_PLAN_FRACTION)} MiB of {disk_free} MiB free")
+    add_check(checks, "target_fits_disk", fits_disk,
+              f"needs {est['per_node_disk_mb']} MiB/node; plannable "
+              f"{int(disk_free * DISK_PLAN_FRACTION)} MiB of {disk_free} MiB free")
 
     # max_concurrent = floor(usable_mem / per_node_memory_cap). Arithmetic, not a preference.
     # With the pool unknown the run is refused above, and the only honest figure is 1.
@@ -422,9 +423,21 @@ def main(argv: list[str] | None = None) -> int:
     # -j 4 against 4 vCPUs with three containers competing is oversubscription; two nodes
     # had to drop to -j 1 to survive. Under concurrency the effective figure is 1.
     jobs = max(1, min(args.jobs or (ncpu or 1), (ncpu or 1) // max_parallel))
+    return {"disk_free": disk_free, "est": est, "hmem": hmem, "ncpu": ncpu, "hmem_src": hmem_src,
+            "hmem_measured": hmem_measured, "usable_mem": usable_mem, "by_disk": by_disk,
+            "by_mem": by_mem, "max_parallel": max_parallel, "jobs": jobs}
 
+
+def build_record(args, root, target, checks, engine, ctx, git_state, bd, bd_ok, images, cap) -> dict:
+    """The preflight record that run-contained.sh and admit-node.py read."""
+    head, dirty = git_state
     ok = all(c["ok"] for c in checks if c["fatal"])
-    record = {
+    disk_free, est = cap["disk_free"], cap["est"]
+    hmem, ncpu, hmem_src = cap["hmem"], cap["ncpu"], cap["hmem_src"]
+    hmem_measured, usable_mem = cap["hmem_measured"], cap["usable_mem"]
+    by_disk, by_mem = cap["by_disk"], cap["by_mem"]
+    max_parallel, jobs = cap["max_parallel"], cap["jobs"]
+    return {
         "schema": "sabot-preflight/1",
         "ok": ok,
         "run_id": args.run_id,
@@ -500,20 +513,55 @@ def main(argv: list[str] | None = None) -> int:
         "deadline_s": args.deadline_s,
         "checks": checks,
     }
-    record_path.parent.mkdir(parents=True, exist_ok=True)
-    record_path.write_text(json.dumps(record, indent=2, sort_keys=True) + "\n")
 
+
+def print_summary(record: dict, record_path: Path) -> int:
+    checks = record["checks"]
     for c in checks:
         print(f"[{'ok ' if c['ok'] else 'FAIL'}] {c['name']}: {c['detail']}")
-    print(f"max_parallel_nodes={max_parallel} (bound by {record['concurrency']['bound_by']}), "
-          f"jobs_per_node={jobs}")
+    concurrency = record["concurrency"]
+    print(f"max_parallel_nodes={concurrency['max_parallel_nodes']} "
+          f"(bound by {concurrency['bound_by']}), jobs_per_node={concurrency['jobs_per_node']}")
     print(f"preflight record: {record_path}")
-    if not ok:
+    if not record["ok"]:
         failed = [c["name"] for c in checks if c["fatal"] and not c["ok"]]
         print(f"run-preflight: NOT READY: {failed}. The record above says why; do not start "
               "a campaign against an unmet precondition.", file=sys.stderr)
         return EXIT_PRECONDITION
     return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = parse_args(argv)
+
+    target = Path(args.target).expanduser().resolve()
+    if not target.is_dir():
+        print(f"run-preflight: --target is not a dir: {target}", file=sys.stderr)
+        return EXIT_USAGE
+    if "/" in args.run_id or args.run_id != layout.slug(args.run_id):
+        print(
+            f"run-preflight: --run-id must already be slug-shaped; "
+            f"try {layout.slug(args.run_id)!r}",
+            file=sys.stderr,
+        )
+        return EXIT_USAGE
+
+    root = layout.run_root(target / ".sabot" / args.run_id)
+    layout.init(root)
+    record_path = Path(args.json_out) if args.json_out else Path(layout.paths(root)["SABOT_PREFLIGHT"])
+
+    checks: list[dict] = []
+    engine, ctx = check_runtime(checks)
+    git_state = check_git(checks, target)
+    bd, bd_ok = check_bd(checks, target)
+    images = check_images(checks, engine, args)
+    check_required_tools(checks, args.require_tool, images)
+    cap = check_capacity(checks, root, target, engine, args)
+
+    record = build_record(args, root, target, checks, engine, ctx, git_state, bd, bd_ok, images, cap)
+    record_path.parent.mkdir(parents=True, exist_ok=True)
+    record_path.write_text(json.dumps(record, indent=2, sort_keys=True) + "\n")
+    return print_summary(record, record_path)
 
 
 if __name__ == "__main__":

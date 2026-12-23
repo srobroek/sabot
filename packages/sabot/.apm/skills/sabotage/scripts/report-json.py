@@ -552,7 +552,7 @@ def parent_of(bead):
     return p[0] if p else None
 
 
-def misparented(bead, run_ids):
+def misparented(bead):
     """The edge targets that disagree with this bead's id prefix.
 
     An audit bead parented into the project's own tree is how a campaign's records become
@@ -750,13 +750,8 @@ def systemic_patterns(groups):
     return out
 
 
-def not_executed_register(findings, coverage, surfaces, harnesses=()):
-    """One line per unexercised dimension, with its reason.
-
-    `not_executed_reason` is a first-class field rather than an absence, because a
-    scanner that failed to run was repeatedly recorded as "0 findings" -- the same bytes
-    as a clean result.
-    """
+def _placeholder_entries(findings):
+    """Findings that record why they did not execute, or a control that did not fire."""
     register = []
     for f in findings:
         reason = f.get("not_executed_reason")
@@ -773,6 +768,12 @@ def not_executed_register(findings, coverage, surfaces, harnesses=()):
                 "reason": "the benign control did not pass, so this locus is UNTESTED "
                           "and the finding cannot be trusted either way",
             })
+    return register
+
+
+def _repro_without_rc_entries(findings):
+    """Reproduce commands recorded with no expected exit code."""
+    register = []
     # A reproduce command with no expected exit code cannot be replayed to a verdict: the
     # reader runs it, gets a number, and has nothing to compare it against. Measured: two
     # findings carried a command and no rc, and the hardener's own gate quotes the rc before
@@ -788,7 +789,12 @@ def not_executed_register(findings, coverage, surfaces, harnesses=()):
                           "The harden route decides FIXED against NOT FIXED by quoting the "
                           "rc before and after, and cannot run at all without it",
             })
+    return register
 
+
+def _claimed_wisp_entries(harnesses):
+    """Harness wisps still in_progress at report time."""
+    register = []
     # A wisp still claimed at report time is a claim nobody released. An agent cannot close
     # a wisp, so the release is a status change back to `open`, and resume reads
     # `in_progress` as in-flight while the gremlin's discovery query filters on `open`.
@@ -805,7 +811,12 @@ def not_executed_register(findings, coverage, surfaces, harnesses=()):
                           "query will not find it. Release a claim back to open with the "
                           "state stamped once the harness has run",
             })
+    return register
 
+
+def _refuted_open_entries(findings):
+    """REFUTED findings left open."""
+    register = []
     # A REFUTED finding the audit itself disproved and left open outlives the run as
     # apparent work. The no-delete rule keeps the wisp and its refutation; it does not ask
     # for the wisp to stay open. Measured: 35 of 36 REFUTED findings in one campaign were
@@ -821,7 +832,12 @@ def not_executed_register(findings, coverage, surfaces, harnesses=()):
                           "keeping the wisp and its refutation, which is what the no-delete "
                           "rule requires",
             })
+    return register
 
+
+def _broken_harness_entries(harnesses):
+    """Invalid or broken harnesses that no wisp supersedes."""
+    register = []
     # A harness the gremlin found broken leaves its entry point uncovered, and the brief
     # requires a re-author wisp naming what to rewrite. Nothing enforced that. Measured: one
     # campaign ran roughly a dozen harnesses that reported themselves broken -- one at rc=3
@@ -840,6 +856,12 @@ def not_executed_register(findings, coverage, surfaces, harnesses=()):
                           "the gremlin brief prescribes; a harness that reports itself "
                           "broken closes nothing on its own",
             })
+    return register
+
+
+def _budget_exhausted_entries(harnesses):
+    """Harnesses that stopped on the wall-clock cap."""
+    register = []
     # `budget_exhausted` says coverage was STILL GROWING when the clock ran out, which is a
     # different claim from a harness that ran to a plateau: the first names a gap that more
     # budget would close and the second does not. `beads-store.md` MUSTs distinguishing it
@@ -856,131 +878,182 @@ def not_executed_register(findings, coverage, surfaces, harnesses=()):
                           "it further. State the remaining budget it asked for; a harness "
                           "stopped by the clock is not a harness that found nothing",
             })
+    return register
 
-    for c in coverage:
-        # `scanners_skipped` is a list of NAMES. A count in its place is not a smaller
-        # version of the field: "9 skipped" identifies none of the nine, and nothing
-        # downstream can say which invariant went unchecked. Measured: 21 of 22 coverage
-        # wisps in one campaign stamped both scanner fields as integers and one as a comma
-        # string, and iterating an int raised TypeError -- the whole report died rather
-        # than naming the wisp. Register the mis-stamp instead of crashing on it, and
-        # never silently coerce it into a name.
-        skipped = c.get("scanners_skipped")
-        if isinstance(skipped, (int, float)) or isinstance(skipped, str):
-            register.append({
-                "kind": "scanner-skip-list-not-stamped", "id": c.get("id"),
-                "surface": c.get("surface"), "locus": None,
-                "reason": f"scanners_skipped is {skipped!r}, not a list of scanner names, "
-                          "so no skipped scanner can be named and no invariant traced to "
-                          "the tool that went unrun",
-            })
-            skipped = []
-        for name in (skipped or []):
-            register.append({"kind": "scanner-skipped", "id": c.get("id"),
-                             "surface": c.get("surface"), "locus": None,
-                             "reason": str(name)})
-        # `scanners_run` carries the same mis-stamp and matters for the same reason from the
-        # other direction: a run list of `7` claims coverage that names no tool, so nothing
-        # can check the claim against what the image holds or against a finding's `source`.
-        # Measured: 23 of 27 coverage records stamped it as a count, one as a string, while
-        # findings on two surfaces recorded `source: stock-pack` for lints that clippy
-        # actually produced -- a mismatch no reader could have caught either way.
-        ran = c.get("scanners_run")
-        if isinstance(ran, (int, float, str)):
-            register.append({
-                "kind": "scanner-run-list-not-stamped", "id": c.get("id"),
-                "surface": c.get("surface"), "locus": None,
-                "reason": f"scanners_run is {ran!r}, not a list of scanner names, so this "
-                          "record claims coverage without naming a single tool that "
-                          "produced it and no finding's source can be checked against it",
-            })
-        run, total = c.get("harnesses_run"), c.get("harnesses_total")
-        if isinstance(run, int) and isinstance(total, int) and run < total:
-            register.append({
-                "kind": "harnesses-unrun", "id": c.get("id"),
-                "surface": c.get("surface"), "locus": None,
-                "reason": f"{total - run} of {total} authored harness(es) never executed",
-            })
-        # A harness ratio measures the harnesses, not the surface. "13 of 13 ran" beside
-        # 706 entry points is 2% coverage reported as complete, and one node enumerated
-        # 199 handlers and executed 0 of them.
-        ep_run, ep_total = c.get("entry_points_executed"), c.get("entry_points_total")
-        if not isinstance(ep_total, int):
-            # The brief says stamp `entry_points_executed: 0` with the mechanism in
-            # `not_executed_reason` when the count is blocked, because an absent ratio is
-            # the same blank as a full one. Nothing enforced it, and the check above needs
-            # two ints to fire at all -- so omitting the field silently bought a pass.
-            # Measured: 24 of 27 coverage wisps carried no entry_points_total, leaving the
-            # surface ratio unknown almost everywhere while the harness counts read complete.
-            register.append({
-                "kind": "entry-point-ratio-not-stamped", "id": c.get("id"),
-                "surface": c.get("surface"), "locus": None,
-                "reason": "this coverage record carries no entry_points_total, so what "
-                          "fraction of the surface was reached is unknown. A harness ratio "
-                          "measures the harnesses; stamp the count, or stamp 0 with the "
-                          "mechanism when counting is blocked",
-            })
-        elif not isinstance(ep_run, int):
-            register.append({
-                "kind": "entry-point-ratio-not-stamped", "id": c.get("id"),
-                "surface": c.get("surface"), "locus": None,
-                "reason": f"this coverage record counts {ep_total} entry point(s) and does "
-                          "not say how many were reached, which reads identically to "
-                          "having reached all of them",
-            })
-        elif ep_run < ep_total:
-            register.append({
-                "kind": "entry-points-unexecuted", "id": c.get("id"),
-                "surface": c.get("surface"), "locus": None,
-                "reason": f"{ep_total - ep_run} of {ep_total} entry point(s) on this "
-                          "surface were never executed, whatever the harness count says",
-            })
-    # A finding asserting a scanner found nothing, on a surface whose own coverage says
-    # that scanner was SKIPPED, is a clean nobody earned. Measured: one node stamped
-    # clippy as "not installed for toolchain 1.97.1" AND filed a HARDENING finding that
-    # clippy obtained zero lint findings on the crate. Clippy was installed the whole
-    # time; run later it checked 513 crates and returned zero warnings. The conclusion
-    # happened to be right, which is precisely why nothing caught it -- so the check is on
-    # the contradiction, never on whether the claim looks plausible.
-    for c in coverage:
-        skipped = c.get("scanners_skipped")
-        if not isinstance(skipped, list):
+
+def _scanner_skip_list_entries(c):
+    """Coverage record whose scanners_skipped is a count or string, then one entry per skipped scanner."""
+    register = []
+    # `scanners_skipped` is a list of NAMES. A count in its place is not a smaller
+    # version of the field: "9 skipped" identifies none of the nine, and nothing
+    # downstream can say which invariant went unchecked. Measured: 21 of 22 coverage
+    # wisps in one campaign stamped both scanner fields as integers and one as a comma
+    # string, and iterating an int raised TypeError -- the whole report died rather
+    # than naming the wisp. Register the mis-stamp instead of crashing on it, and
+    # never silently coerce it into a name.
+    skipped = c.get("scanners_skipped")
+    if isinstance(skipped, (int, float)) or isinstance(skipped, str):
+        register.append({
+            "kind": "scanner-skip-list-not-stamped", "id": c.get("id"),
+            "surface": c.get("surface"), "locus": None,
+            "reason": f"scanners_skipped is {skipped!r}, not a list of scanner names, "
+                      "so no skipped scanner can be named and no invariant traced to "
+                      "the tool that went unrun",
+        })
+        skipped = []
+    for name in (skipped or []):
+        register.append({"kind": "scanner-skipped", "id": c.get("id"),
+                         "surface": c.get("surface"), "locus": None,
+                         "reason": str(name)})
+    return register
+
+
+def _scanner_run_list_entries(c):
+    """Coverage record whose scanners_run is a count or string."""
+    register = []
+    # `scanners_run` carries the same mis-stamp and matters for the same reason from the
+    # other direction: a run list of `7` claims coverage that names no tool, so nothing
+    # can check the claim against what the image holds or against a finding's `source`.
+    # Measured: 23 of 27 coverage records stamped it as a count, one as a string, while
+    # findings on two surfaces recorded `source: stock-pack` for lints that clippy
+    # actually produced -- a mismatch no reader could have caught either way.
+    ran = c.get("scanners_run")
+    if isinstance(ran, (int, float, str)):
+        register.append({
+            "kind": "scanner-run-list-not-stamped", "id": c.get("id"),
+            "surface": c.get("surface"), "locus": None,
+            "reason": f"scanners_run is {ran!r}, not a list of scanner names, so this "
+                      "record claims coverage without naming a single tool that "
+                      "produced it and no finding's source can be checked against it",
+        })
+    return register
+
+
+def _harness_ratio_entries(c):
+    """Coverage record whose authored harnesses did not all execute."""
+    register = []
+    run, total = c.get("harnesses_run"), c.get("harnesses_total")
+    if isinstance(run, int) and isinstance(total, int) and run < total:
+        register.append({
+            "kind": "harnesses-unrun", "id": c.get("id"),
+            "surface": c.get("surface"), "locus": None,
+            "reason": f"{total - run} of {total} authored harness(es) never executed",
+        })
+    return register
+
+
+def _entry_point_entries(c):
+    """Coverage record whose entry-point ratio is missing or incomplete."""
+    register = []
+    # A harness ratio measures the harnesses, not the surface. "13 of 13 ran" beside
+    # 706 entry points is 2% coverage reported as complete, and one node enumerated
+    # 199 handlers and executed 0 of them.
+    ep_run, ep_total = c.get("entry_points_executed"), c.get("entry_points_total")
+    if not isinstance(ep_total, int):
+        # The brief says stamp `entry_points_executed: 0` with the mechanism in
+        # `not_executed_reason` when the count is blocked, because an absent ratio is
+        # the same blank as a full one. Nothing enforced it, and the check above needs
+        # two ints to fire at all -- so omitting the field silently bought a pass.
+        # Measured: 24 of 27 coverage wisps carried no entry_points_total, leaving the
+        # surface ratio unknown almost everywhere while the harness counts read complete.
+        register.append({
+            "kind": "entry-point-ratio-not-stamped", "id": c.get("id"),
+            "surface": c.get("surface"), "locus": None,
+            "reason": "this coverage record carries no entry_points_total, so what "
+                      "fraction of the surface was reached is unknown. A harness ratio "
+                      "measures the harnesses; stamp the count, or stamp 0 with the "
+                      "mechanism when counting is blocked",
+        })
+    elif not isinstance(ep_run, int):
+        register.append({
+            "kind": "entry-point-ratio-not-stamped", "id": c.get("id"),
+            "surface": c.get("surface"), "locus": None,
+            "reason": f"this coverage record counts {ep_total} entry point(s) and does "
+                      "not say how many were reached, which reads identically to "
+                      "having reached all of them",
+        })
+    elif ep_run < ep_total:
+        register.append({
+            "kind": "entry-points-unexecuted", "id": c.get("id"),
+            "surface": c.get("surface"), "locus": None,
+            "reason": f"{ep_total - ep_run} of {ep_total} entry point(s) on this "
+                      "surface were never executed, whatever the harness count says",
+        })
+    return register
+
+
+def _coverage_record_entries(c):
+    """Every gap one coverage record states, in the order the register lists them."""
+    return (_scanner_skip_list_entries(c) + _scanner_run_list_entries(c)
+            + _harness_ratio_entries(c) + _entry_point_entries(c))
+
+
+def _skipped_tool_names(c):
+    """The lower-cased names of the scanners a coverage record says were skipped."""
+    skipped = c.get("scanners_skipped")
+    if not isinstance(skipped, list):
+        return set()
+    names = set()
+    for entry in skipped:
+        tool = entry.get("tool") if isinstance(entry, dict) else entry
+        if isinstance(tool, str) and tool.strip():
+            names.add(tool.strip().lower())
+    return names
+
+
+def _finding_clean_claim_entries(f, c, names):
+    """One entry per skipped tool this finding claims came back clean."""
+    register = []
+    text = f"{f.get('title') or ''}. {f.get('root_cause') or ''}".lower()
+    # Match the clean-claim within the CLAUSE naming the tool, not anywhere in the
+    # finding. One real title read "clippy obtains zero lint findings ... and
+    # rustfmt plus cargo-nextest are absent from the image": a whole-string match
+    # blamed nextest, which that title calls absent -- agreeing with the skip
+    # rather than contradicting it. The contradiction was clippy's, and naming the
+    # wrong tool in a gap register is its own fail-open.
+    for clause in re.split(r"[.;]|,\s*(?:and|plus|but)\s+", text):
+        claims_clean = any(p in clause for p in (
+            "zero", "no finding", "0 finding", "clean", "nothing", "no lint"))
+        if not claims_clean:
             continue
-        names = set()
-        for entry in skipped:
-            tool = entry.get("tool") if isinstance(entry, dict) else entry
-            if isinstance(tool, str) and tool.strip():
-                names.add(tool.strip().lower())
+        for tool in sorted(names):
+            if tool not in clause:
+                continue
+            register.append({
+                "kind": "clean-claimed-for-a-skipped-scanner", "id": f.get("id"),
+                "surface": f.get("surface"), "locus": f.get("locus"),
+                "reason": f"this finding asserts {tool} found nothing, while "
+                          f"coverage wisp {c.get('id')} records {tool} as SKIPPED "
+                          "on the same surface. A tool that did not run cannot "
+                          "have produced a clean result, so one of the two is "
+                          "wrong and neither may be reported as coverage",
+            })
+    return register
+
+
+def _clean_claim_for_skipped_scanner_entries(findings, coverage):
+    """A finding asserting a scanner found nothing, on a surface whose own coverage says
+    that scanner was SKIPPED, is a clean nobody earned. Measured: one node stamped
+    clippy as "not installed for toolchain 1.97.1" AND filed a HARDENING finding that
+    clippy obtained zero lint findings on the crate. Clippy was installed the whole
+    time; run later it checked 513 crates and returned zero warnings. The conclusion
+    happened to be right, which is precisely why nothing caught it -- so the check is on
+    the contradiction, never on whether the claim looks plausible.
+    """
+    register = []
+    for c in coverage:
+        names = _skipped_tool_names(c)
         if not names:
             continue
         for f in findings:
-            if f.get("surface") != c.get("surface"):
-                continue
-            text = f"{f.get('title') or ''}. {f.get('root_cause') or ''}".lower()
-            # Match the clean-claim within the CLAUSE naming the tool, not anywhere in the
-            # finding. One real title read "clippy obtains zero lint findings ... and
-            # rustfmt plus cargo-nextest are absent from the image": a whole-string match
-            # blamed nextest, which that title calls absent -- agreeing with the skip
-            # rather than contradicting it. The contradiction was clippy's, and naming the
-            # wrong tool in a gap register is its own fail-open.
-            for clause in re.split(r"[.;]|,\s*(?:and|plus|but)\s+", text):
-                claims_clean = any(p in clause for p in (
-                    "zero", "no finding", "0 finding", "clean", "nothing", "no lint"))
-                if not claims_clean:
-                    continue
-                for tool in sorted(names):
-                    if tool not in clause:
-                        continue
-                    register.append({
-                        "kind": "clean-claimed-for-a-skipped-scanner", "id": f.get("id"),
-                        "surface": f.get("surface"), "locus": f.get("locus"),
-                        "reason": f"this finding asserts {tool} found nothing, while "
-                                  f"coverage wisp {c.get('id')} records {tool} as SKIPPED "
-                                  "on the same surface. A tool that did not run cannot "
-                                  "have produced a clean result, so one of the two is "
-                                  "wrong and neither may be reported as coverage",
-                    })
+            if f.get("surface") == c.get("surface"):
+                register += _finding_clean_claim_entries(f, c, names)
+    return register
 
+
+def _uncovered_surface_entries(coverage, surfaces):
+    """Surfaces that filed no coverage record."""
+    register = []
     covered = {c.get("surface") for c in coverage if c.get("surface")}
     for s in surfaces:
         name = s.get("surface")
@@ -994,25 +1067,35 @@ def not_executed_register(findings, coverage, surfaces, harnesses=()):
                 "reason": "the surface node filed no sab-coverage record, so nothing "
                           "states what ran on it. Absence of a record is not coverage.",
             })
+    return register
+
+
+def not_executed_register(findings, coverage, surfaces, harnesses=()):
+    """One line per unexercised dimension, with its reason.
+
+    `not_executed_reason` is a first-class field rather than an absence, because a
+    scanner that failed to run was repeatedly recorded as "0 findings" -- the same bytes
+    as a clean result.
+    """
+    register = []
+    register += _placeholder_entries(findings)
+    register += _repro_without_rc_entries(findings)
+    register += _claimed_wisp_entries(harnesses)
+    register += _refuted_open_entries(findings)
+    register += _broken_harness_entries(harnesses)
+    register += _budget_exhausted_entries(harnesses)
+    for c in coverage:
+        register += _coverage_record_entries(c)
+    register += _clean_claim_for_skipped_scanner_entries(findings, coverage)
+    register += _uncovered_surface_entries(coverage, surfaces)
     register.sort(key=lambda r: (r["kind"], str(r["surface"]), str(r["id"])))
     return register
 
 
-def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--epic", help="the run epic bead id (preferred)")
-    ap.add_argument("--run-id", help="the run_id metadata (resolves the epic when --epic is absent)")
-    ap.add_argument("--bd", default="bd")
-    ap.add_argument("-o", "--out")
-    args = ap.parse_args()
-
-    if not args.epic and not args.run_id:
-        sys.exit("report-json: --epic or --run-id is required")
-    if not shutil.which(args.bd):
-        sys.exit(3)
-
+def read_beads(bd):
+    """The bead records of the export, skipping blank and unparseable lines."""
     beads = []
-    for line in run_export(args.bd).splitlines():
+    for line in run_export(bd).splitlines():
         line = line.strip()
         if not line:
             continue
@@ -1020,30 +1103,11 @@ def main():
             beads.append(json.loads(line))
         except ValueError:
             continue
+    return beads
 
-    epic = resolve_epic(beads, args.epic, args.run_id)
-    if epic is None:
-        sys.exit(4)  # epic not found
-    epic_id = epic.get("id")
-    run_id = parse_meta(epic).get("run_id")
-    own_artifacts = artifacts_roots(parse_meta(epic), run_id)
 
-    report = {
-        "run_id": run_id,
-        "epic_id": epic_id,
-        "epic": None,
-        "surfaces": [], "harnesses": [], "crashes": [],
-        "findings": [], "coverage": [],
-        "patterns": [], "rules": [],
-        "stamping_gaps": [],
-    }
-    report["epic"] = shape(epic, "epic")
-    report["epic"].update(
-        {k: parse_meta(epic).get(k)
-         for k in EPIC_KEEP
-         if k in parse_meta(epic)}
-    )
-
+def add_epic_gaps(report):
+    """Gaps in the epic bead itself."""
     # The epic is one bead, so its gaps were never covered by the per-bucket loop below.
     # Measured: one campaign's epic carried none of remediation_route, tracker,
     # global_scan_refs, baseline_test_ref, or self_read_ref -- five MUSTs, nothing stamped,
@@ -1075,82 +1139,9 @@ def main():
                      "know what the user chose.",
         })
 
-    # Select by descent from the epic, not by a run_id stamp: a properly parented
-    # finding is never silently dropped, even when its run_id was not stamped.
-    for bid, bead in descendants(beads, epic_id).items():
-        bucket, mislabeled = bucket_of(bead)
-        if not bucket:
-            continue
-        rec = shape(bead, bucket)
-        tooling = bucket == "findings" and audit_tooling(bead, own_artifacts)
-        if tooling:
-            # Flagged on the record so the report can total product defects apart from the
-            # audit's own. A tiered defect in a synthesized rule is real work and belongs in
-            # the report; counted among the product's findings it inflates them.
-            rec["audit_tooling"] = True
-        report[bucket].append(rec)
 
-        stray = misparented(bead, run_id)
-        if stray:
-            report["stamping_gaps"].append({
-                "id": bid, "bucket": bucket,
-                "issue": f"parent-child edge(s) point at {stray}, which is not this bead's id "
-                         f"prefix. An audit bead parented into the project's own tree is "
-                         "indistinguishable from the project's backlog, and a walk that "
-                         "trusted the edge alone reached 0 of 680 beads on one campaign and "
-                         "rendered an empty report at exit 0. Reparent it under its surface "
-                         "node with `bd dep add`.",
-            })
-
-        want_labels = label_gaps(bead, bucket, tooling)
-        if want_labels:
-            report["stamping_gaps"].append({
-                "id": bid, "bucket": bucket,
-                "issue": f"bead missing label(s): {want_labels}. Every campaign bead carries "
-                         f"{AUDIT_LABEL!r} so a project's own release gate can exclude an "
-                         "audit's records from its backlog, and every bookkeeping record "
-                         "carries 'non-work' so it is not counted as a defect. Measured: one "
-                         "campaign left 680 beads in a product repo, 329 of them non-defects, "
-                         "and the project's \"close every bead\" gate blocked on them.",
-            })
-
-        want_priority = priority_gap(bead, bucket)
-        if want_priority is not None:
-            report["stamping_gaps"].append({
-                "id": bid, "bucket": bucket,
-                "issue": f"priority is {bead.get('priority')!r} and this finding's tier and "
-                         f"impact make it P{want_priority}. Priority is a function of the two "
-                         "axes, never a separate judgement. Measured: 14 of 21 surfaces in one "
-                         "campaign were entirely P2, and the run's two worst findings sat at P2 "
-                         "beside 82 MEDIUM ones, so sorting by priority ordered nothing.",
-            })
-
-        # The generic detector. Every entry it reads is a field some MUST in this package
-        # requires, and before this existed a compliant stamp and a missing one produced
-        # the same report.
-        undeclared = declared_gaps(rec, bucket)
-        if undeclared:
-            names = ", ".join(f"{k} ({src})" for k, src in undeclared)
-            report["stamping_gaps"].append({
-                "id": bid, "bucket": bucket,
-                "issue": f"declared-mandatory field(s) not stamped: {names}. Each is "
-                         "required by the cited rule, and each was unchecked until now: "
-                         "the counts behind these rules were all found by querying a live "
-                         "store by hand, months after the campaign that produced them.",
-            })
-
-        bead_run = parse_meta(bead).get("run_id")
-        if bead_run != run_id:
-            report["stamping_gaps"].append(
-                {"id": bid, "bucket": bucket, "run_id": bead_run, "issue": "missing run_id"}
-            )
-        if mislabeled:
-            want = {"harnesses": "sab-harness", "crashes": "sab-crash",
-                    "findings": "sab-finding", "coverage": "sab-coverage"}.get(bucket, bucket)
-            report["stamping_gaps"].append(
-                {"id": bid, "bucket": bucket, "issue": f"classified as {bucket} by metadata; {want} label missing"}
-            )
-
+def add_required_field_gaps(report):
+    """Gaps for the wisps that omit a field their bucket requires."""
     # A field missing from a finding wisp is a blank column the report cannot fill, and
     # it is indistinguishable from a deliberate null unless it is named here.
     for f in report["findings"]:
@@ -1189,16 +1180,98 @@ def main():
                          "benign control existed and passed.",
             })
 
-    threat = parse_meta(epic).get("threat")
-    report["threat"] = threat
-    report["groups"] = group_findings(report["findings"], threat)
-    report["systemic_patterns"] = systemic_patterns(report["groups"])
-    report["not_executed"] = not_executed_register(
-        report["findings"], report["coverage"], report["surfaces"], report["harnesses"]
-    )
 
+def collect_descendants(report, beads, epic_id, own_artifacts, run_id):
+    """Sort every descendant of the epic into its report bucket, noting its stamping gaps."""
+    # Select by descent from the epic, not by a run_id stamp: a properly parented
+    # finding is never silently dropped, even when its run_id was not stamped.
+    for bid, bead in descendants(beads, epic_id).items():
+        bucket, mislabeled = bucket_of(bead)
+        if not bucket:
+            continue
+        rec = shape(bead, bucket)
+        tooling = bucket == "findings" and audit_tooling(bead, own_artifacts)
+        if tooling:
+            # Flagged on the record so the report can total product defects apart from the
+            # audit's own. A tiered defect in a synthesized rule is real work and belongs in
+            # the report; counted among the product's findings it inflates them.
+            rec["audit_tooling"] = True
+        report[bucket].append(rec)
+
+        report["stamping_gaps"].extend(
+            bead_stamping_gaps(bead, bid, bucket, rec, tooling, run_id, mislabeled))
+
+
+def bead_stamping_gaps(bead, bid, bucket, rec, tooling, run_id, mislabeled):
+    """The stamping gaps one descendant bead carries, in report order."""
+    gaps = []
+    stray = misparented(bead)
+    if stray:
+        gaps.append({
+            "id": bid, "bucket": bucket,
+            "issue": f"parent-child edge(s) point at {stray}, which is not this bead's id "
+                     f"prefix. An audit bead parented into the project's own tree is "
+                     "indistinguishable from the project's backlog, and a walk that "
+                     "trusted the edge alone reached 0 of 680 beads on one campaign and "
+                     "rendered an empty report at exit 0. Reparent it under its surface "
+                     "node with `bd dep add`.",
+        })
+
+    want_labels = label_gaps(bead, bucket, tooling)
+    if want_labels:
+        gaps.append({
+            "id": bid, "bucket": bucket,
+            "issue": f"bead missing label(s): {want_labels}. Every campaign bead carries "
+                     f"{AUDIT_LABEL!r} so a project's own release gate can exclude an "
+                     "audit's records from its backlog, and every bookkeeping record "
+                     "carries 'non-work' so it is not counted as a defect. Measured: one "
+                     "campaign left 680 beads in a product repo, 329 of them non-defects, "
+                     "and the project's \"close every bead\" gate blocked on them.",
+        })
+
+    want_priority = priority_gap(bead, bucket)
+    if want_priority is not None:
+        gaps.append({
+            "id": bid, "bucket": bucket,
+            "issue": f"priority is {bead.get('priority')!r} and this finding's tier and "
+                     f"impact make it P{want_priority}. Priority is a function of the two "
+                     "axes, never a separate judgement. Measured: 14 of 21 surfaces in one "
+                     "campaign were entirely P2, and the run's two worst findings sat at P2 "
+                     "beside 82 MEDIUM ones, so sorting by priority ordered nothing.",
+        })
+
+    # The generic detector. Every entry it reads is a field some MUST in this package
+    # requires, and before this existed a compliant stamp and a missing one produced
+    # the same report.
+    undeclared = declared_gaps(rec, bucket)
+    if undeclared:
+        names = ", ".join(f"{k} ({src})" for k, src in undeclared)
+        gaps.append({
+            "id": bid, "bucket": bucket,
+            "issue": f"declared-mandatory field(s) not stamped: {names}. Each is "
+                     "required by the cited rule, and each was unchecked until now: "
+                     "the counts behind these rules were all found by querying a live "
+                     "store by hand, months after the campaign that produced them.",
+        })
+
+    bead_run = parse_meta(bead).get("run_id")
+    if bead_run != run_id:
+        gaps.append(
+            {"id": bid, "bucket": bucket, "run_id": bead_run, "issue": "missing run_id"}
+        )
+    if mislabeled:
+        want = {"harnesses": "sab-harness", "crashes": "sab-crash",
+                "findings": "sab-finding", "coverage": "sab-coverage"}.get(bucket, bucket)
+        gaps.append(
+            {"id": bid, "bucket": bucket, "issue": f"classified as {bucket} by metadata; {want} label missing"}
+        )
+    return gaps
+
+
+def tally_findings(findings):
+    """Counts of findings by tier, by impact and by source."""
     by_tier, by_impact, by_source = {}, {}, {}
-    for f in report["findings"]:
+    for f in findings:
         by_tier[f.get("tier", "UNTIERED")] = by_tier.get(f.get("tier", "UNTIERED"), 0) + 1
         if f.get("impact"):
             by_impact[f["impact"]] = by_impact.get(f["impact"], 0) + 1
@@ -1210,7 +1283,11 @@ def main():
         for part in str(src).split("+"):
             part = part.strip() or "unstamped"
             by_source[part] = by_source.get(part, 0) + 1
+    return by_tier, by_impact, by_source
 
+
+def build_summary(report, by_tier, by_impact, by_source):
+    """The report's summary block, every count derived from the report body."""
     # Coverage gaps come from a set DIFFERENCE against the detected surfaces, not from a
     # walk of the records that happen to exist: a surface that filed no coverage record
     # used to produce an empty gap list and exit 0.
@@ -1224,7 +1301,7 @@ def main():
     # is the check, and a hand-written count cannot disagree with itself.
     instance_count = len(report["findings"])
     grouped_instances = sum(g["instance_count"] for g in report["groups"])
-    report["summary"] = {
+    return {
         "by_tier": by_tier,
         "by_impact": by_impact,
         "by_source": by_source,
@@ -1273,6 +1350,59 @@ def main():
         "threat_aligned_groups": sum(1 for g in report["groups"] if g["threat_aligned"]),
     }
 
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--epic", help="the run epic bead id (preferred)")
+    ap.add_argument("--run-id", help="the run_id metadata (resolves the epic when --epic is absent)")
+    ap.add_argument("--bd", default="bd")
+    ap.add_argument("-o", "--out")
+    args = ap.parse_args()
+
+    if not args.epic and not args.run_id:
+        sys.exit("report-json: --epic or --run-id is required")
+    if not shutil.which(args.bd):
+        sys.exit(3)
+
+    beads = read_beads(args.bd)
+    epic = resolve_epic(beads, args.epic, args.run_id)
+    if epic is None:
+        sys.exit(4)  # epic not found
+    epic_id = epic.get("id")
+    run_id = parse_meta(epic).get("run_id")
+    own_artifacts = artifacts_roots(parse_meta(epic), run_id)
+
+    report = {
+        "run_id": run_id,
+        "epic_id": epic_id,
+        "epic": None,
+        "surfaces": [], "harnesses": [], "crashes": [],
+        "findings": [], "coverage": [],
+        "patterns": [], "rules": [],
+        "stamping_gaps": [],
+    }
+    report["epic"] = shape(epic, "epic")
+    report["epic"].update(
+        {k: parse_meta(epic).get(k)
+         for k in EPIC_KEEP
+         if k in parse_meta(epic)}
+    )
+
+    add_epic_gaps(report)
+    collect_descendants(report, beads, epic_id, own_artifacts, run_id)
+    add_required_field_gaps(report)
+
+    threat = parse_meta(epic).get("threat")
+    report["threat"] = threat
+    report["groups"] = group_findings(report["findings"], threat)
+    report["systemic_patterns"] = systemic_patterns(report["groups"])
+    report["not_executed"] = not_executed_register(
+        report["findings"], report["coverage"], report["surfaces"], report["harnesses"]
+    )
+
+    by_tier, by_impact, by_source = tally_findings(report["findings"])
+    report["summary"] = build_summary(report, by_tier, by_impact, by_source)
+
     out = json.dumps(report, indent=2)
     if args.out:
         with open(args.out, "w") as fh:
@@ -1281,9 +1411,10 @@ def main():
         print(out)
 
     if not report["summary"]["counts"]["balances"]:
+        counts = report["summary"]["counts"]
         sys.stderr.write(
             "report-json: the count table does not balance: "
-            f"{grouped_instances} grouped instance(s) against {instance_count} "
+            f"{counts['grouped_instances']} grouped instance(s) against {counts['instances']} "
             "finding(s). A finding was dropped between the graph and the report; the "
             "report above understates the run.\n"
         )
