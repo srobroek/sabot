@@ -22,7 +22,7 @@ jobs:
           # On a PR, test the head commit: rc-gate compares the head's tree, not the merge commit's.
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
-      - uses: sjors-agentic/ci-workflows/actions/setup-ci@f1a83732a5cf5fa5349ee0bcdf66a12e9eab0215 # v3.8.1
+      - uses: sjors-agentic/ci-workflows/actions/setup-ci@bf029d5ca3af2b2e0dd1c2a54af19fcd371dbef4 # v3.9.0
         with:
           tools: uv@0.13.16
           install: none
