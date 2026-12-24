@@ -1,0 +1,33 @@
+{
+  "limit": 15,
+  "functions": {
+    ".apm/scripts/build-native-plugins.py::_bundle_dependencies": 16,
+    ".apm/scripts/build-native-plugins.py::_materialize": 41,
+    ".apm/scripts/build-native-plugins.py::_mcp_servers": 21,
+    ".apm/scripts/build-native-plugins.py::_plan_package": 20,
+    ".apm/scripts/build-native-plugins.py::main": 23,
+    ".apm/scripts/build_inventory.py::build_context": 33,
+    ".apm/scripts/inject-agent-models.py::load_mappings": 30,
+    ".apm/scripts/inject-agent-models.py::patch_codex": 26,
+    "packages/sabot/.apm/skills/sabotage/scripts/assert-scan.py::_distinct_files": 23,
+    "packages/sabot/.apm/skills/sabotage/scripts/assert-scan.py::partial_parse_files": 22,
+    "packages/sabot/.apm/skills/sabotage/scripts/assert-scan.py::scanned_count": 16,
+    "packages/sabot/.apm/skills/sabotage/scripts/classify-failure.py::classify": 35,
+    "packages/sabot/.apm/skills/sabotage/scripts/classify-failure.py::main": 18,
+    "packages/sabot/.apm/skills/sabotage/scripts/detect-stacks.py::detect": 25,
+    "packages/sabot/.apm/skills/sabotage/scripts/fuzz-cli.py::check_structural": 22,
+    "packages/sabot/.apm/skills/sabotage/scripts/fuzz-cli.py::check_vectors": 50,
+    "packages/sabot/.apm/skills/sabotage/scripts/fuzz-cli.py::main": 36,
+    "packages/sabot/.apm/skills/sabotage/scripts/fuzz-cli.py::validate_vectors": 18,
+    "packages/sabot/.apm/skills/sabotage/scripts/lint-recipes.py::iter_files": 16,
+    "packages/sabot/.apm/skills/sabotage/scripts/lint-recipes.py::markdown_recipes": 32,
+    "packages/sabot/.apm/skills/sabotage/scripts/run-layout.py::main": 26,
+    "packages/sabot/.apm/skills/sabotage/scripts/run-teardown.py::orphans": 21
+  },
+  "grown": [
+    {
+      "reason": "first baseline",
+      "count": 22
+    }
+  ]
+}
