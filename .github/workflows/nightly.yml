@@ -14,7 +14,7 @@ permissions: {}
 
 jobs:
   since:
-    uses: sjors-agentic/ci-workflows/.github/workflows/nightly-since.yml@544f376abd2b5c105f52408287f6cd5b649e809c # v3.7.0
+    uses: sjors-agentic/ci-workflows/.github/workflows/nightly-since.yml@f1a83732a5cf5fa5349ee0bcdf66a12e9eab0215 # v3.8.1
     permissions:
       contents: read
       actions: read
@@ -22,7 +22,7 @@ jobs:
   plan:
     needs: since
     if: ${{ !cancelled() }}
-    uses: sjors-agentic/ci-workflows/.github/workflows/plan.yml@544f376abd2b5c105f52408287f6cd5b649e809c # v3.7.0
+    uses: sjors-agentic/ci-workflows/.github/workflows/plan.yml@f1a83732a5cf5fa5349ee0bcdf66a12e9eab0215 # v3.8.1
     permissions:
       contents: read
     with:
@@ -39,7 +39,7 @@ jobs:
   # supply-chain and security are two parts of one job (docs/static-checks.md). The secrets-scan part stays off: this
   # workflow never ran it.
   static-checks:
-    uses: sjors-agentic/ci-workflows/.github/workflows/static-checks.yml@544f376abd2b5c105f52408287f6cd5b649e809c # v3.7.0
+    uses: sjors-agentic/ci-workflows/.github/workflows/static-checks.yml@f1a83732a5cf5fa5349ee0bcdf66a12e9eab0215 # v3.8.1
     permissions:
       contents: read
       actions: read
