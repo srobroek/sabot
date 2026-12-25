@@ -1,5 +1,5 @@
 name: sabot
-version: 0.6.1
+version: 0.6.2
 description: >-
   Offensive and robustness auditor. Attacks a codebase, script, hook, agent, or
   config across seven surfaces (code-level memory and logic, shell scripts and
