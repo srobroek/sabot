@@ -11,6 +11,13 @@
 
 * **sabot:** rename the scout agent out of its collision with omp's bundled scout ([#53](https://github.com/srobroek/sabot/issues/53))
 
+## [0.6.2](https://github.com/srobroek/sabot/compare/v0.6.1...v0.6.2) (2026-12-25)
+
+
+### Refactors
+
+* remove dead code and simplify the most complex scripts ([96454ea](https://github.com/srobroek/sabot/commit/96454ea96d1bdf81891708f8522ff8c6073e330d))
+
 ## [0.6.1](https://github.com/srobroek/sabot/compare/v0.6.0...v0.6.1) (2026-10-08)
 
 
