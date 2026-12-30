@@ -20,7 +20,7 @@
 # the fuzzer was installed and unrunnable. Trixie carries 2.41 (bs-156), and the addon
 # loads against the base's glibc, not the stage's.
 ARG BASE=sabot/base:1
-FROM node:22-trixie-slim AS node
+FROM node:26-trixie-slim AS node
 
 FROM ${BASE}
 USER root
