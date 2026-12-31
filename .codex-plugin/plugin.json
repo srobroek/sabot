@@ -1,0 +1,9 @@
+{
+  "name": "sabot",
+  "version": "0.6.2",
+  "description": "Offensive and robustness auditing for code, scripts, hooks, and agents. Marketplace for the sabot package.",
+  "author": {
+    "name": "Sjors Robroek"
+  },
+  "license": "Apache-2.0"
+}
