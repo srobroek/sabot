@@ -20,5 +20,5 @@ concurrency:
 
 jobs:
   pr-title:
-    uses: sjors-agentic/ci-workflows/.github/workflows/pr-title.yml@e1598675507374df686fbfb61680cb5abe72acad # v3.14.0
+    uses: sjors-agentic/ci-workflows/.github/workflows/pr-title.yml@8ce9e9f44f20fdd27372839b25329b18353f5c1e # v3.15.0
     permissions: {}
