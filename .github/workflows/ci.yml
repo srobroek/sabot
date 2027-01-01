@@ -28,7 +28,7 @@ concurrency:
 
 jobs:
   plan:
-    uses: sjors-agentic/ci-workflows/.github/workflows/plan.yml@8ce9e9f44f20fdd27372839b25329b18353f5c1e # v3.15.0
+    uses: sjors-agentic/ci-workflows/.github/workflows/plan.yml@3a824314def9799e7e9aced630590e0cea259900 # v3.16.0
     permissions:
       contents: read
     with:
@@ -48,7 +48,7 @@ jobs:
   test:
     needs: plan
     if: ${{ !cancelled() && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.lanes).test }}
-    uses: sjors-agentic/ci-workflows/.github/workflows/test.yml@8ce9e9f44f20fdd27372839b25329b18353f5c1e # v3.15.0
+    uses: sjors-agentic/ci-workflows/.github/workflows/test.yml@3a824314def9799e7e9aced630590e0cea259900 # v3.16.0
     permissions:
       contents: read
     with:
@@ -71,7 +71,7 @@ jobs:
   static-checks:
     needs: plan
     if: ${{ !cancelled() && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.lanes)['static-checks'] }}
-    uses: sjors-agentic/ci-workflows/.github/workflows/static-checks.yml@8ce9e9f44f20fdd27372839b25329b18353f5c1e # v3.15.0
+    uses: sjors-agentic/ci-workflows/.github/workflows/static-checks.yml@3a824314def9799e7e9aced630590e0cea259900 # v3.16.0
     permissions:
       contents: read
       actions: read
@@ -94,7 +94,7 @@ jobs:
   ci-gate:
     if: ${{ always() }}
     needs: [plan, test, static-checks, heavy]
-    uses: sjors-agentic/ci-workflows/.github/workflows/ci-gate.yml@8ce9e9f44f20fdd27372839b25329b18353f5c1e # v3.15.0
+    uses: sjors-agentic/ci-workflows/.github/workflows/ci-gate.yml@3a824314def9799e7e9aced630590e0cea259900 # v3.16.0
     permissions: {}
     with:
       needs: ${{ toJSON(needs) }}
