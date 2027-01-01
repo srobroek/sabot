@@ -10,7 +10,7 @@ permissions: {}
 
 jobs:
   codeql:
-    uses: sjors-agentic/ci-workflows/.github/workflows/codeql.yml@86391e748a9ab82561ccc9273ac3cfca19a39db1 # v3.11.0
+    uses: sjors-agentic/ci-workflows/.github/workflows/codeql.yml@e1598675507374df686fbfb61680cb5abe72acad # v3.14.0
     permissions:
       contents: read
       security-events: write
