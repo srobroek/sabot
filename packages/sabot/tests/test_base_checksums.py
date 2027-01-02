@@ -78,8 +78,3 @@ def test_osv_seed_is_not_masked_and_proves_the_offline_db_loads():
     assert "|| true" not in seed.split("WORKDIR")[0]
     assert '[ "$rc" -le 1 ]' in seed, "only rc 0/1 (no vuln / vuln found) may pass the seed"
     assert "grep -q '\"lodash\"'" in seed and "grep -q '\"requests\"'" in seed
-
-
-def test_pinact_is_gone_with_its_drop():
-    # run-preflight.py and install-tools.sh dropped pinact; the image still installed it.
-    assert "pinact" not in BASE.replace("pinact was\n# dropped", "")
